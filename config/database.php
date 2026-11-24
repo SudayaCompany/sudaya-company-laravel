@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+use Pdo\Pgsql;
 
 return [
 
@@ -104,7 +105,7 @@ return [
             // (prepare, execute, deallocate). Production belum diuji dengan opsi ini.
             'options' => [PDO::ATTR_EMULATE_PREPARES => (bool) env('DB_EMULATE_PREPARES', false)]
                 + (env('DB_PERSISTENT', false) ? [PDO::ATTR_PERSISTENT => true] : [])
-                + (env('DB_DISABLE_PREPARES', false) ? [(class_exists('Pdo\Pgsql') ? Pdo\Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true] : []),
+                + (env('DB_DISABLE_PREPARES', false) ? [(class_exists('Pdo\Pgsql') ? Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true] : []),
         ],
 
         'sqlsrv' => [
