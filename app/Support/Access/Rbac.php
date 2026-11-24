@@ -6,7 +6,7 @@ namespace App\Support\Access;
 final class Rbac
 {
     public const PERMISSIONS = [
-        'dashboard.view' => 'Melihat dashboard admin',
+        'dashboard.view' => 'Melihat dasbor admin',
 
         'employee.view' => 'Melihat data karyawan',
         'employee.create' => 'Menambah karyawan',
@@ -24,42 +24,42 @@ final class Rbac
 
         'inventory.view' => 'Melihat stok',
         'inventory.receive' => 'Mencatat stok masuk',
-        'inventory.issue' => 'Mencatat stok keluar & waste',
+        'inventory.issue' => 'Mencatat stok keluar & bahan terbuang',
         'inventory.adjust' => 'Mengajukan penyesuaian stok',
-        'inventory.opname' => 'Melakukan stock opname',
+        'inventory.opname' => 'Menghitung stok fisik (stock opname)',
 
-        'order.view' => 'Melihat order',
-        'order.create' => 'Membuat order (POS)',
-        'order.update_status' => 'Mengubah status produksi order',
-        'order.void' => 'Mengajukan void order',
-        'order.refund' => 'Mengajukan refund order',
+        'order.view' => 'Melihat pesanan',
+        'order.create' => 'Membuat pesanan di kasir',
+        'order.update_status' => 'Mengubah status pembuatan pesanan',
+        'order.void' => 'Mengajukan pembatalan pesanan',
+        'order.refund' => 'Mengajukan pengembalian dana pesanan',
 
         'payment.view' => 'Melihat pembayaran',
-        'payment.confirm_cash' => 'Konfirmasi pembayaran cash',
-        'payment.refund' => 'Memproses refund pembayaran',
+        'payment.confirm_cash' => 'Mengonfirmasi pembayaran tunai',
+        'payment.refund' => 'Memproses pengembalian dana',
 
-        'kds.view' => 'Membuka layar barista (KDS)',
-        'kds.manage' => 'Mengubah urutan antrean (override FIFO)',
+        'kds.view' => 'Membuka layar dapur barista',
+        'kds.manage' => 'Mengubah urutan antrean pesanan',
 
-        'customer.view' => 'Melihat data customer',
+        'customer.view' => 'Melihat data pelanggan',
 
         'cash.view' => 'Melihat sesi kas',
-        'cash.open' => 'Membuka sesi kas (opening)',
-        'cash.close' => 'Menutup sesi kas (closing)',
+        'cash.open' => 'Membuka sesi kas',
+        'cash.close' => 'Menutup sesi kas',
 
         'report.sales' => 'Laporan penjualan',
-        'report.inventory' => 'Laporan inventory',
+        'report.inventory' => 'Laporan stok',
         'report.attendance' => 'Laporan absensi',
 
-        'approval.view' => 'Melihat daftar approval',
-        'approval.approve' => 'Menyetujui approval',
-        'approval.reject' => 'Menolak approval',
+        'approval.view' => 'Melihat daftar persetujuan',
+        'approval.approve' => 'Menyetujui permintaan',
+        'approval.reject' => 'Menolak permintaan',
 
-        'audit.view' => 'Melihat audit log',
+        'audit.view' => 'Melihat log aktivitas',
 
-        'settings.manage' => 'Mengubah konfigurasi outlet & sistem',
-        'user.manage' => 'Mengelola akun & assignment role',
-        'role.manage' => 'Mengelola permission tiap role',
+        'settings.manage' => 'Mengubah pengaturan outlet & sistem',
+        'user.manage' => 'Mengelola akun staf & perannya',
+        'role.manage' => 'Mengatur izin tiap peran',
     ];
 
     public const ROLES = [

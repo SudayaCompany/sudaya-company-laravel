@@ -9,6 +9,25 @@ import { usePost } from "@/hooks/use-post";
 import { AdminLayout } from "@/layouts/admin-layout";
 
 type Role = { id: string; code: string; name: string; permissions: string[] };
+
+const GROUP_LABELS: Record<string, string> = {
+  approval: "Persetujuan",
+  attendance: "Absensi",
+  audit: "Log aktivitas",
+  cash: "Kas",
+  customer: "Pelanggan",
+  dashboard: "Dasbor",
+  employee: "Karyawan",
+  inventory: "Stok",
+  kds: "Dapur (KDS)",
+  order: "Pesanan",
+  payment: "Pembayaran",
+  product: "Menu",
+  report: "Laporan",
+  role: "Peran & izin",
+  settings: "Pengaturan",
+  user: "Akun staf",
+};
 type Props = {
   roles: Role[];
   permissions: { code: string; description: string | null }[];
@@ -53,21 +72,19 @@ export default function Roles({ roles, permissions, superAdminRole, actorPermiss
                 <Fragment key={group}>
                   <TableRow className="bg-muted/50 hover:bg-muted/50">
                     <TableCell colSpan={99} className="text-xs font-semibold tracking-wide uppercase">
-                      {group}
+                      {GROUP_LABELS[group] ?? group}
                     </TableCell>
                   </TableRow>
                   {items.map((permission) => (
                     <TableRow key={permission.code}>
-                      <TableCell>
-                        <p className="font-mono text-xs">{permission.code}</p>
-                        <p className="text-xs text-muted-foreground">{permission.description}</p>
-                      </TableCell>
+                      <TableCell className="text-sm">{permission.description ?? permission.code}</TableCell>
                       {roles.map((role) => (
                         <TableCell key={role.id} className="text-center">
                           <PermissionToggle
                             roleId={role.id}
                             roleName={role.name}
                             permissionCode={permission.code}
+                            label={permission.description ?? permission.code}
                             granted={role.permissions.includes(permission.code)}
                             disabled={role.code === superAdminRole || ownRoles.has(role.id) || !held.has(permission.code)}
                           />
@@ -89,12 +106,14 @@ function PermissionToggle({
   roleId,
   roleName,
   permissionCode,
+  label,
   granted,
   disabled,
 }: {
   roleId: string;
   roleName: string;
   permissionCode: string;
+  label: string;
   granted: boolean;
   disabled: boolean;
 }) {
@@ -104,7 +123,7 @@ function PermissionToggle({
     <Checkbox
       checked={granted}
       disabled={disabled || pending}
-      aria-label={`${permissionCode} untuk ${roleName}`}
+      aria-label={`${label} untuk ${roleName}`}
       onCheckedChange={(checked) =>
         post("/admin/roles/set-permission", { roleId, permissionCode, granted: checked === true })
       }

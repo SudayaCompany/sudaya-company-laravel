@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { CameraCapture, cameraSupported } from "@/components/camera-capture";
 import { InstallApp } from "@/components/install-app";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +84,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
   const [locationError, setLocationError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const elapsed = useElapsed(open?.checkInAt);
 
   // Bersihkan object URL pratinjau foto.
@@ -149,6 +151,12 @@ export default function StaffAttendance({ employee, settings, open = null, today
     } catch (e) {
       setError(e instanceof Error ? e.message : "Foto tidak bisa diproses. Ambil ulang.");
     }
+  }
+
+  function takePhoto() {
+    setError(null);
+    if (cameraSupported()) setCameraOpen(true);
+    else fileInput.current?.click();
   }
 
   function reset() {
@@ -237,6 +245,13 @@ export default function StaffAttendance({ employee, settings, open = null, today
         aria-hidden
         onChange={(e) => void onPhoto(e.target.files?.[0])}
       />
+      <CameraCapture
+        open={cameraOpen}
+        onOpenChange={setCameraOpen}
+        onCapture={(file) => void onPhoto(file)}
+        onFallback={() => fileInput.current?.click()}
+        title={mode === "in" ? "Selfie absen masuk" : "Selfie absen pulang"}
+      />
 
       {photo === null ? (
         <Button
@@ -244,10 +259,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
           variant={mode === "in" ? "default" : "success"}
           className="w-full"
           disabled={blocked !== null}
-          onClick={() => {
-            setError(null);
-            fileInput.current?.click();
-          }}
+          onClick={takePhoto}
         >
           {mode === "in" ? <LogInIcon /> : <LogOutIcon />}
           {mode === "in" ? "Absen masuk" : "Absen pulang"}
@@ -278,7 +290,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
             {mode === "in" ? "Kirim absen masuk" : "Kirim absen pulang"}
           </Button>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" disabled={sending} onClick={() => fileInput.current?.click()}>
+            <Button variant="outline" disabled={sending} onClick={takePhoto}>
               <CameraIcon aria-hidden /> Ulangi foto
             </Button>
             <Button variant="ghost" disabled={sending} onClick={reset}>
@@ -391,6 +403,7 @@ function FaceRegistration() {
   const [agree, setAgree] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   useEffect(() => () => (photo ? URL.revokeObjectURL(photo.url) : undefined), [photo]);
 
   async function onPhoto(file: File | undefined) {
@@ -422,6 +435,7 @@ function FaceRegistration() {
         </div>
       </div>
       <input ref={input} type="file" accept="image/*" capture="user" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void onPhoto(e.target.files?.[0])} />
+      <CameraCapture open={cameraOpen} onOpenChange={setCameraOpen} onCapture={(file) => void onPhoto(file)} onFallback={() => input.current?.click()} title="Foto wajah" />
       {photo ? <img src={photo.url} alt="Pratinjau foto wajah" className="mx-auto size-48 rounded-2xl object-cover ring-1 ring-foreground/10" /> : null}
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
@@ -433,7 +447,7 @@ function FaceRegistration() {
         </p>
       ) : null}
       <div className="flex gap-2">
-        <Button size="lg" variant={photo ? "outline" : "default"} className="flex-1" onClick={() => input.current?.click()}>
+        <Button size="lg" variant={photo ? "outline" : "default"} className="flex-1" onClick={() => (cameraSupported() ? setCameraOpen(true) : input.current?.click())}>
           <CameraIcon /> {photo ? "Ambil ulang" : "Ambil foto wajah"}
         </Button>
         {photo ? (

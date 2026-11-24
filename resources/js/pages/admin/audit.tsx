@@ -153,7 +153,6 @@ export default function Audit({ logs }: { logs: Log[] }) {
                       <TableCell className="text-sm">{log.actorName ?? "Sistem"}</TableCell>
                       <TableCell className="text-sm">
                         <span className="block font-medium">{ACTION_LABELS[log.action] ?? log.action}</span>
-                        <span className="block font-mono text-[11px] text-muted-foreground">{log.action}</span>
                       </TableCell>
                       <TableCell className="max-w-md text-xs text-muted-foreground">
                         {[

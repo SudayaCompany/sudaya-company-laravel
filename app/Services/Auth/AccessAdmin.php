@@ -98,7 +98,10 @@ final class AccessAdmin
     /** @return list<array{code: string, description: ?string}> */
     public function listPermissions(): array
     {
-        return Permission::query()->orderBy('code')->get(['code', 'description'])->toArray();
+        // Teks dari kode: seeder tidak menimpa deskripsi di database yang sudah terpasang.
+        return Permission::query()->orderBy('code')->get(['code', 'description'])
+            ->map(fn (Permission $p) => ['code' => $p->code, 'description' => Rbac::PERMISSIONS[$p->code] ?? $p->description])
+            ->all();
     }
 
     /** @return list<array{id: string, code: string, name: string}> */
