@@ -169,7 +169,7 @@ export default function KdsPage({ outlet, outlets, orders, awaiting = [], canUpd
             className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-brand-soft px-4 text-base font-semibold text-brand-strong"
             data-testid="alarm-arm"
           >
-            <Volume2Icon className="size-5" aria-hidden /> Ketuk untuk mengaktifkan suara & notifikasi pesanan baru
+            <Volume2Icon className="size-5" aria-hidden /> Ketuk di mana saja untuk mengaktifkan suara & notifikasi pesanan baru
           </button>
         ) : null}
         {alarm.fresh.length > 0 ? (
