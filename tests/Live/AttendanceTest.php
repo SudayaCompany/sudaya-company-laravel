@@ -301,6 +301,34 @@ class AttendanceTest extends LiveTestCase
         $this->assertSame([], $leak['rows']);
     }
 
+    public function test_absen_sekali_sehari_dan_tambahan_jam_kerja(): void
+    {
+        $A = static::$fixture['A'];
+        $cashier = $this->actor('cashierA');
+        // Sesi kasir hari ini (test pertama) dimundurkan: masuk 4 jam lalu, pulang 3 jam lalu.
+        $session = DB::table('attendances')->where('employee_id', static::$fixture['empCashier'])->whereNotNull('check_out_at')->orderByDesc('check_in_at')->value('id');
+        DB::table('attendances')->where('id', $session)->update([
+            'check_in_at' => DB::raw("now() - interval '4 hours'"),
+            'check_out_at' => DB::raw("now() - interval '3 hours'"),
+            'working_minutes' => 60,
+        ]);
+
+        // Absen masuk sekali per hari: setelah pulang, kerja lanjutan diajukan sebagai tambahan jam.
+        $this->expectAccess('conflict', fn () => $this->engine()->checkIn($cashier, $this->at(), $this->selfie(), $this->audit()), '/sudah absen hari ini/');
+        $extra = fn (string $until) => $this->engine()->requestCorrection($cashier, ['kind' => 'extra_hours', 'attendanceId' => $session, 'checkOut' => $until, 'reason' => 'Lembur tutup toko'], $this->audit());
+        $this->expectAccess('invalid', fn () => $extra($this->local('-200 minutes')), '/setelah jam absen pulang/');
+        $this->expectAccess('invalid', fn () => $extra($this->local('+1 hour')), '/masa depan/');
+        $lembur = $extra($this->local('-1 hour'));
+        $this->expectAccess('conflict', fn () => $extra($this->local('-1 hour')), '/masih menunggu/');
+        $inbox = collect($this->engine()->pendingCorrections($this->actor('managerA'), ['id' => $A['outletId'], 'timezone' => 'Asia/Jakarta']));
+        $this->assertSame('extra_hours', $inbox->firstWhere('id', $lembur['approvalId'])['kind']);
+
+        $this->engine()->decideCorrection($this->actor('managerA'), ['approvalId' => $lembur['approvalId'], 'approve' => true], $this->audit());
+        $row = DB::table('attendances')->where('id', $session)->first();
+        $this->assertSame('manual_correction', $row->check_out_method);
+        $this->assertEqualsWithDelta(180, (int) $row->working_minutes, 1);
+    }
+
     public function test_data_karyawan_dan_tautan_akun(): void
     {
         $A = static::$fixture['A'];
@@ -330,6 +358,8 @@ class AttendanceTest extends LiveTestCase
         $this->expectAccess('forbidden', fn () => $this->engine()->checkIn($this->actor('loneA'), $this->at(), $this->selfie(), $this->audit()), '/nonaktif/');
 
         // Karyawan yang masih tercatat masuk tidak bisa dinonaktifkan.
+        // Absen masuk sekali per hari: sesi kasir sebelumnya dipindah ke kemarin dulu.
+        DB::table('attendances')->where('employee_id', static::$fixture['empCashier'])->update(['business_date' => DB::raw('business_date - 1')]);
         $open = $this->engine()->checkIn($this->actor('cashierA'), $this->at(), $this->selfie(), $this->audit())['id'];
         $this->expectAccess('conflict', fn () => $employees->update($admin, static::$fixture['empCashier'], ['fullName' => 'Kasir Absen QA', 'outletId' => $A['outletId'], 'userId' => static::$fixture['cashierA']['id'], 'isActive' => false], $this->audit()), '/masih tercatat masuk/');
         DB::table('attendances')->where('id', $open)->update(['check_out_at' => DB::raw('now()'), 'status' => 'checked_out', 'check_out_method' => 'manual_correction', 'working_minutes' => 0]);

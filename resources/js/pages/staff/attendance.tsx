@@ -3,6 +3,7 @@ import {
   BriefcaseBusinessIcon,
   CameraIcon,
   CircleCheckIcon,
+  ClockPlusIcon,
   HistoryIcon,
   Loader2Icon,
   LogInIcon,
@@ -20,7 +21,7 @@ import { CameraCapture, cameraSupported } from "@/components/camera-capture";
 import { InstallApp } from "@/components/install-app";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { checkLocation, currentPosition, formatMinutes, shrinkPhoto, type LocationCheck, type Position } from "@/lib/attendance";
 import { useInlineFlashError } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
@@ -42,6 +43,8 @@ type Props = {
   employee: Employee | null;
   settings: { maxAccuracy: number; policyVersion: string };
   businessDate?: string;
+  /** Sudah absen masuk sendiri hari ini (sesi hasil koreksi tidak dihitung). */
+  checkedInToday?: boolean;
   open?: { id: string; checkInAt: string | null; businessDate: string; fromEarlierDay: boolean } | null;
   today?: Session[];
   pendingCorrections?: number;
@@ -75,7 +78,7 @@ function useElapsed(since: string | null | undefined) {
   return since ? Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000)) : null;
 }
 
-export default function StaffAttendance({ employee, settings, open = null, today = [], pendingCorrections = 0, outsideDuty = null, face = null }: Props) {
+export default function StaffAttendance({ employee, settings, checkedInToday = false, open = null, today = [], pendingCorrections = 0, outsideDuty = null, face = null }: Props) {
   useInlineFlashError();
   const fileInput = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
@@ -106,7 +109,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
   const clock = (iso: string | null) => (iso ? time.format(new Date(iso)) : "—");
   const mode: "in" | "out" = open ? "out" : "in";
   const blocked = !employee.isActive ? "Status karyawan Anda nonaktif. Hubungi admin." : !employee.geofenceReady ? "Lokasi outlet untuk absen belum diatur. Minta admin mengatur di Pengaturan absen." : null;
-  const doneToday = !open && today.length > 0;
+  const doneToday = !open && checkedInToday;
 
   // Absen pertama: daftarkan foto wajah dulu (pembanding selfie yang diperiksa admin).
   if (face === null && blocked === null) {
@@ -253,7 +256,15 @@ export default function StaffAttendance({ employee, settings, open = null, today
         title={mode === "in" ? "Selfie absen masuk" : "Selfie absen pulang"}
       />
 
-      {photo === null ? (
+      {doneToday && photo === null ? (
+        // Absen masuk sekali per hari; kerja lewat jam pulang diajukan, bukan absen ulang.
+        <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4 text-sm" data-testid="attendance-done">
+          <p>Absen hari ini sudah selesai. Absen masuk hanya bisa sekali per hari.</p>
+          <Link href="/staff/attendance/history?extra=1" className={buttonVariants({ variant: "outline", size: "lg" })}>
+            <ClockPlusIcon aria-hidden /> Masih bekerja? Ajukan tambahan jam kerja
+          </Link>
+        </section>
+      ) : photo === null ? (
         <Button
           size="kiosk"
           variant={mode === "in" ? "default" : "success"}

@@ -300,6 +300,27 @@ class AccessControlTest extends LiveTestCase
         $this->assertTrue(DB::table('users')->where('id', $this->id('cashierA'))->exists());
     }
 
+    public function test_ubah_nama_dan_email_akun(): void
+    {
+        $A = static::$fixture['A'];
+        $invited = $this->admin()->inviteStaff($this->actor('superA'), [
+            'email' => $this->ctx()->newEmail(), 'fullName' => 'Salah Ketik', 'roleId' => $A['roles']['barista'], 'outletId' => $A['outletId'],
+        ], $this->audit());
+        $email = $this->ctx()->newEmail();
+        $edit = fn (string $actor, array $values) => $this->admin()->updateUser($this->actor($actor), ['userId' => $invited['userId'], 'fullName' => 'Nama Benar', 'email' => $email, ...$values], $this->audit());
+
+        $this->expectAccess('forbidden', fn () => $edit('baristaA', []));
+        $this->expectAccess('invalid', fn () => $edit('superA', ['email' => 'bukan-email']));
+        // Email akun lain (beda huruf besar/kecil tetap dianggap sama) ditolak.
+        $this->expectAccess('conflict', fn () => $edit('superA', ['email' => strtoupper(static::$fixture['cashierA']['email'])]));
+        $this->expectAccess('forbidden', fn () => $this->admin()->updateUser($this->actor('superA'), ['userId' => $this->id('superA'), 'fullName' => 'Saya', 'email' => $email], $this->audit()));
+
+        $edit('superA', ['email' => '  '.strtoupper($email).' ']);
+        $row = DB::table('users')->where('id', $invited['userId'])->first();
+        $this->assertSame(['Nama Benar', $email], [$row->full_name, $row->email]);
+        $this->assertTrue(DB::table('audit_logs')->where('action', 'user.updated')->where('entity_id', $invited['userId'])->exists());
+    }
+
     public function test_link_sekali_pakai_kedaluwarsa_dan_link_baru_membatalkan_yang_lama(): void
     {
         $links = app(AuthLinks::class);

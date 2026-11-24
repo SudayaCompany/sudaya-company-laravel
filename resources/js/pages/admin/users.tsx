@@ -1,5 +1,5 @@
-import { Head, usePage } from "@inertiajs/react";
-import { KeyRoundIcon, Loader2Icon, PlusIcon, SearchIcon, Trash2Icon, UserPlusIcon, XIcon } from "lucide-react";
+import { Head, router, usePage } from "@inertiajs/react";
+import { KeyRoundIcon, Loader2Icon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, UserPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ConfirmAction } from "@/components/confirm-action";
@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -124,6 +125,7 @@ export default function Users({ users, roles, outlets }: Props) {
                         <span className="text-xs text-muted-foreground">Akun Anda</span>
                       ) : (
                         <div className="flex flex-wrap justify-end gap-2">
+                          <EditUser user={user} />
                           {user.isActive ? (
                             <RecoveryButton
                               userId={user.id}
@@ -318,6 +320,71 @@ function StatusToggle({ userId, userName, isActive }: { userId: string; userName
 }
 
 /** Hanya untuk akun yang belum pernah dipakai; akun lain cukup dinonaktifkan agar riwayatnya utuh. */
+function EditUser({ user }: { user: UserRow }) {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState({ fullName: user.fullName, email: user.email ?? "" });
+  const [pending, setPending] = useState(false);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    router.post(
+      "/admin/users/update",
+      { userId: user.id, ...values },
+      {
+        preserveScroll: true,
+        onStart: () => setPending(true),
+        onFinish: () => setPending(false),
+        // Pesan gagal tampil sebagai toast; dialog tetap terbuka supaya bisa dikoreksi.
+        onFlash: (flash) => {
+          if (!(flash as { error?: unknown }).error) setOpen(false);
+        },
+      },
+    );
+  }
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setValues({ fullName: user.fullName, email: user.email ?? "" });
+          setOpen(true);
+        }}
+      >
+        <PencilIcon /> Ubah
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ubah akun</DialogTitle>
+            <DialogDescription>Email ini dipakai untuk login. Password tidak berubah.</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`edit-name-${user.id}`}>Nama</Label>
+              <Input id={`edit-name-${user.id}`} value={values.fullName} onChange={(e) => setValues((v) => ({ ...v, fullName: e.target.value }))} required minLength={2} maxLength={100} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`edit-email-${user.id}`}>Email login</Label>
+              <Input id={`edit-email-${user.id}`} type="email" value={values.email} onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))} required maxLength={254} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending ? <Loader2Icon className="animate-spin" /> : null}
+                Simpan
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function DeleteUser({ userId, userName }: { userId: string; userName: string }) {
   const { pending, post } = usePost();
   return (

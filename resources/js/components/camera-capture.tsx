@@ -75,7 +75,11 @@ export function CameraCapture({
     const canvas = document.createElement("canvas");
     canvas.width = v.videoWidth;
     canvas.height = v.videoHeight;
-    canvas.getContext("2d")!.drawImage(v, 0, 0);
+    // Hasil dicerminkan seperti pratinjau, supaya foto sama persis dengan yang dilihat saat memotret.
+    const ctx = canvas.getContext("2d")!;
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(v, 0, 0);
     canvas.toBlob(
       (blob) => {
         if (!blob) return;

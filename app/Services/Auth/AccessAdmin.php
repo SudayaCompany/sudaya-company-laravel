@@ -271,6 +271,54 @@ final class AccessAdmin
         });
     }
 
+    /** Mengubah nama dan/atau email login staf lain. Email tetap unik (tanpa beda huruf besar/kecil). */
+    public function updateUser(User $actor, array $raw, AuditContext $context): void
+    {
+        $raw['email'] = is_string($raw['email'] ?? null) ? strtolower(trim($raw['email'])) : ($raw['email'] ?? null);
+        $raw['fullName'] = is_string($raw['fullName'] ?? null) ? trim($raw['fullName']) : ($raw['fullName'] ?? null);
+        $input = $this->parse($raw, [
+            'userId' => self::UUID_RULE,
+            'email' => ['required', 'string', 'email:rfc', 'max:254'],
+            'fullName' => ['required', 'string', 'min:2', 'max:100'],
+        ], [
+            'email.required' => 'Format email tidak valid.',
+            'email.email' => 'Format email tidak valid.',
+            'fullName.required' => 'Nama minimal 2 karakter.',
+            'fullName.min' => 'Nama minimal 2 karakter.',
+        ]);
+        $scope = AccessScope::company();
+        $this->assertPermission($actor, 'user.manage', $scope);
+        $this->assertNotSelf($actor, $input['userId']);
+
+        DB::transaction(function () use ($actor, $input, $scope, $context) {
+            $target = $this->loadTargetUser($actor, $input['userId']);
+            $this->authorize($actor, 'dominate', [$target, $scope]);
+            $before = ['fullName' => $target->full_name, 'email' => $target->email];
+            $after = ['fullName' => $input['fullName'], 'email' => $input['email']];
+            if ($before === $after) {
+                return;
+            }
+            if (DB::table('users')->whereRaw('lower(email) = ?', [$input['email']])->where('id', '<>', $target->id)->exists()) {
+                throw new AccessException('conflict', 'Email ini sudah terdaftar sebagai staf.');
+            }
+
+            DB::table('users')->where('id', $target->id)->update([
+                'full_name' => $input['fullName'],
+                'email' => $input['email'],
+                'updated_at' => DB::raw('now()'),
+            ]);
+            $this->audit->record([
+                'company_id' => $actor->company_id,
+                'actor_id' => $actor->id,
+                'action' => 'user.updated',
+                'entity_type' => 'user',
+                'entity_id' => $target->id,
+                'before' => array_diff_assoc($before, $after),
+                'after' => array_diff_assoc($after, $before),
+            ], $context);
+        });
+    }
+
     /**
      * Menghapus akun yang belum pernah dipakai (mis. salah buat atau undangan dobel). Akun yang
      * pernah dipakai tercatat sebagai pelaku di riwayat, jadi hanya bisa dinonaktifkan.

@@ -36,6 +36,9 @@ final class AttendanceEngine
 
     private const OPEN_MESSAGE = 'Anda masih tercatat masuk. Absen pulang dulu sebelum absen masuk lagi.';
 
+    /** Absen masuk sekali per hari (24 November 2026); kerja lewat jam pulang diajukan sebagai tambahan jam. */
+    private const DONE_TODAY_MESSAGE = 'Anda sudah absen hari ini. Bila masih bekerja setelah absen pulang, ajukan tambahan jam kerja di Riwayat absen.';
+
     /** Keputusan owner 12 November 2026, ditegakkan server sejak 17 November: selfie absen selalu punya pembanding. */
     public const FACE_REQUIRED_MESSAGE = 'Daftarkan foto wajah dulu sebelum absen.';
 
@@ -99,6 +102,7 @@ final class AttendanceEngine
             ],
             'settings' => $settings,
             'businessDate' => $today,
+            'checkedInToday' => $this->checkedInToday($employee),
             'face' => ($face = self::activeFace($employee->id)) === null ? null : ['registeredAt' => self::iso($face->created_at)],
             'open' => $open === null ? null : [
                 'id' => $open->id,
@@ -139,12 +143,21 @@ final class AttendanceEngine
         $duty = OutsideDuty::active($employee->id);
         $decision = $this->checkLocation($actor, $employee, $position, $outlet, $settings, 'check_in', $context, $duty !== null);
         $image = AttendancePhotos::read($photo);
+        // Setelah lokasi & foto divalidasi (pesan kesalahan input tetap spesifik), sebelum foto diunggah.
+        if ($this->checkedInToday($employee)) {
+            throw new AccessException('conflict', self::DONE_TODAY_MESSAGE);
+        }
         $businessDate = DB::selectOne('select (now() at time zone ?)::date::text as d', [$employee->timezone])->d;
         $path = AttendancePhotos::path($employee->company_id, $employee->id, $businessDate, $image['ext']);
         $this->photos->upload($path, $image['bytes'], $image['contentType']);
 
         try {
             return DB::transaction(function () use ($actor, $employee, $position, $decision, $path, $settings, $context, $duty) {
+                // Kunci baris karyawan: dua absen masuk bersamaan tidak bisa sama-sama lolos cek harian.
+                DB::table('employees')->where('id', $employee->id)->lockForUpdate()->first(['id']);
+                if ($this->checkedInToday($employee)) {
+                    throw new AccessException('conflict', self::DONE_TODAY_MESSAGE);
+                }
                 // Tanggal bisnis dan jam masuk memakai now() yang sama (awal transaksi).
                 $row = DB::selectOne(
                     'insert into attendances (company_id, brand_id, outlet_id, employee_id, business_date, status, policy_version,
@@ -268,6 +281,24 @@ final class AttendanceEngine
             }
             if (CarbonImmutable::parse($checkOut['at'])->lessThanOrEqualTo(CarbonImmutable::parse($session->check_in_at))) {
                 throw new AccessException('invalid', 'Jam pulang harus setelah jam masuk.');
+            }
+            $businessDate = $session->business_date;
+            $attendanceId = $session->id;
+        } elseif ($input['kind'] === 'extra_hours') {
+            $session = DB::table('attendances')->where('id', $input['attendanceId'])->where('employee_id', $employee->id)->first(['id', 'check_in_at', 'check_out_at', 'business_date'])
+                ?? throw AccessException::notFound();
+            if ($session->check_out_at === null) {
+                throw new AccessException('conflict', 'Sesi ini belum absen pulang. Absen pulang dulu.');
+            }
+            if ($checkOut['future']) {
+                throw new AccessException('invalid', 'Jam selesai tidak boleh di masa depan.');
+            }
+            $until = CarbonImmutable::parse($checkOut['at']);
+            if ($until->lessThanOrEqualTo(CarbonImmutable::parse($session->check_out_at))) {
+                throw new AccessException('invalid', 'Jam selesai harus setelah jam absen pulang.');
+            }
+            if ($until->getTimestamp() - CarbonImmutable::parse($session->check_in_at)->getTimestamp() > 24 * 3600) {
+                throw new AccessException('invalid', 'Durasi satu sesi maksimal 24 jam.');
             }
             $businessDate = $session->business_date;
             $attendanceId = $session->id;
@@ -431,6 +462,24 @@ final class AttendanceEngine
                     [$correction->requested_check_out_at, $correction->requested_check_out_at, $correction->attendance_id, $correction->requested_check_out_at],
                 ) ?? throw new AccessException('conflict', 'Sesi sudah ditutup atau jam pulang tidak valid.');
                 $attendanceId = $row->id;
+            } elseif ($correction->kind === 'extra_hours') {
+                // Perpanjang jam pulang; rentang tambahan tidak boleh menabrak sesi lain milik karyawan.
+                $overlap = DB::table('attendances')
+                    ->where('employee_id', $correction->employee_id)
+                    ->where('id', '<>', $correction->attendance_id)
+                    ->whereRaw('check_in_at < ?::timestamptz', [$correction->requested_check_out_at])
+                    ->whereRaw("coalesce(check_out_at, 'infinity'::timestamptz) > (select check_out_at from attendances where id = ?)", [$correction->attendance_id])
+                    ->exists();
+                if ($overlap) {
+                    throw new AccessException('conflict', 'Waktu koreksi bertumpuk dengan absen lain.');
+                }
+                $row = DB::selectOne(
+                    "update attendances set check_out_at = ?::timestamptz, check_out_method = 'manual_correction',
+                        working_minutes = floor(extract(epoch from (?::timestamptz - check_in_at)) / 60)::int, updated_at = now()
+                     where id = ? and check_out_at is not null and check_out_at < ?::timestamptz returning id",
+                    [$correction->requested_check_out_at, $correction->requested_check_out_at, $correction->attendance_id, $correction->requested_check_out_at],
+                ) ?? throw new AccessException('conflict', 'Jam pulang sesi ini sudah berubah. Ajukan ulang bila perlu.');
+                $attendanceId = $row->id;
             } else {
                 // Tidak boleh bertumpuk dengan sesi lain milik karyawan (sesi terbuka = sampai tak hingga).
                 $overlap = DB::table('attendances')
@@ -577,6 +626,15 @@ final class AttendanceEngine
         }
 
         return $employee;
+    }
+
+    /** Sudah punya sesi absen dengan tanggal bisnis hari ini (zona outlet), termasuk sesi hasil koreksi. */
+    private function checkedInToday(object $employee): bool
+    {
+        return DB::table('attendances')
+            ->where('employee_id', $employee->id)
+            ->whereRaw('business_date = (now() at time zone ?)::date', [$employee->timezone])
+            ->exists();
     }
 
     private function open(string $employeeId): ?object

@@ -55,6 +55,13 @@ class UserController
         return $this->done('Status akun diperbarui.');
     }
 
+    public function update(Request $request): RedirectResponse
+    {
+        $this->admin->updateUser($request->user(), $request->all(), AuditContext::fromRequest($request));
+
+        return $this->done('Data akun disimpan.');
+    }
+
     public function destroy(Request $request): RedirectResponse
     {
         $this->admin->deleteUser($request->user(), $request->all(), AuditContext::fromRequest($request));

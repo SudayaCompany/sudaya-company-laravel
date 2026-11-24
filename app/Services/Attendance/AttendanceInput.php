@@ -129,7 +129,7 @@ final class AttendanceInput
     public static function correction(array $raw): array
     {
         $kind = $raw['kind'] ?? null;
-        if (! in_array($kind, ['missing_attendance', 'missing_check_out'], true)) {
+        if (! in_array($kind, ['missing_attendance', 'missing_check_out', 'extra_hours'], true)) {
             self::fail('Pilih jenis koreksi.');
         }
         $local = function ($value, string $label) {
@@ -141,7 +141,7 @@ final class AttendanceInput
         };
         $checkOut = $local($raw['checkOut'] ?? null, 'Jam pulang');
         $checkIn = $kind === 'missing_attendance' ? $local($raw['checkIn'] ?? null, 'Jam masuk') : null;
-        $attendanceId = $kind === 'missing_check_out' ? CatalogInput::uuid($raw['attendanceId'] ?? null) : null;
+        $attendanceId = $kind !== 'missing_attendance' ? CatalogInput::uuid($raw['attendanceId'] ?? null) : null;
 
         return [
             'kind' => $kind,
