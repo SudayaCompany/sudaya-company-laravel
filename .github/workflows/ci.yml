@@ -71,6 +71,7 @@ jobs:
           DB_URL: postgresql://sudaya:sudaya@127.0.0.1:5432/sudaya_ci?sslmode=disable
           SUDAYA_ADMIN_PASSWORD: ci-only-password-123
         run: |
+          php artisan storage:link
           php artisan migrate --force
           php artisan db:seed --force
           php artisan sudaya:admin-bootstrap --email=ci@example.test --name="CI Admin"
