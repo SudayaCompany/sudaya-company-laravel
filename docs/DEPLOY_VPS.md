@@ -31,19 +31,79 @@ Sejak 23 November 2026 (keputusan owner) aplikasi tidak memakai Supabase lagi: l
 
 Undangan staf dan reset password tidak memakai email: aplikasi membuat **tautan sekali pakai** (berlaku 24 jam) yang disalin admin dan dikirim lewat WhatsApp. Jadi SMTP tidak perlu diatur.
 
-## 1. DNS
+## 0. Amankan login SSH (sekali, sebelum langkah lain)
 
-Di pengelola domain, buat record **A** `@` dan `www` ke IP VPS. Tunggu sampai `ping <domain>` menunjukkan IP VPS (biasanya beberapa menit, bisa sampai beberapa jam).
+Diuji di Ubuntu 26.04 (24 November 2026). IP VPS dan nama user server simpan di password manager, jangan ditulis di repo ini (publik).
+
+1. Di laptop (PowerShell), buat kunci khusus VPS ini. **Jangan menimpa** `id_ed25519` yang sudah ada (bisa dipakai GitHub/server lain):
+
+   ```powershell
+   ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\sudaya_vps" -C "sudaya-vps"
+   ```
+
+2. Login sebagai root (password dari penyedia VPS), update, buat user sudo. Nama `admin` tidak bisa dipakai (grup `admin` sudah ada di Ubuntu) dan `sudaya` dipakai aplikasi; contoh di sini `ops`. Jalankan `adduser` sendirian karena ia meminta password:
+
+   ```sh
+   ssh root@<ip-vps>
+   apt-get update && apt-get -y upgrade      # layar "sshd_config ... modified": pilih "keep the local version"
+   adduser ops
+   usermod -aG sudo ops
+   timedatectl set-timezone Asia/Jakarta
+   ```
+
+3. Dari laptop (terminal baru, biarkan sesi root terbuka), pasang kunci ke `ops`:
+
+   ```powershell
+   Get-Content "$env:USERPROFILE\.ssh\sudaya_vps.pub" | ssh root@<ip-vps> "install -d -m 700 -o ops -g ops /home/ops/.ssh && cat >> /home/ops/.ssh/authorized_keys && chown ops:ops /home/ops/.ssh/authorized_keys && chmod 600 /home/ops/.ssh/authorized_keys"
+   ```
+
+4. Tambahkan di `C:\Users\<nama>\.ssh\config` (blok lain biarkan; nama `Host` harus unik dan letakkan di atas `Host *` bila ada):
+
+   ```
+   Host sudaya
+       HostName <ip-vps>
+       User ops
+       IdentityFile ~/.ssh/sudaya_vps
+       IdentitiesOnly yes
+   ```
+
+   Uji `ssh sudaya` (yang diminta hanya passphrase kunci) lalu `sudo whoami` → `root`. **Jangan lanjut sebelum ini berhasil.**
+
+5. Matikan login root dan login password. Nama file diawali `01-` karena sshd memakai nilai pertama, dan image cloud sering punya `50-cloud-init.conf` berisi `PasswordAuthentication yes`:
+
+   ```sh
+   sudo tee /etc/ssh/sshd_config.d/01-sudaya.conf >/dev/null <<'EOF'
+   PermitRootLogin no
+   PasswordAuthentication no
+   KbdInteractiveAuthentication no
+   PubkeyAuthentication yes
+   MaxAuthTries 3
+   EOF
+   sudo sshd -t && sudo systemctl restart ssh
+   sudo sshd -T | grep -Ei 'permitrootlogin|passwordauthentication'   # keduanya harus "no"
+   ```
+
+   Uji `ssh sudaya` di terminal baru sebelum menutup sesi lama. Port SSH biarkan 22 (di Ubuntu 24.04+ port diatur lewat socket systemd).
+
+6. Blokir IP yang menebak password: `sudo apt-get install -y fail2ban && sudo systemctl enable --now fail2ban`.
+
+Bila terkunci di luar: pakai konsol web di panel penyedia VPS.
+
+## 1. DNS (Cloudflare)
+
+Domain dikelola di Cloudflare. Di **DNS → Records** buat dua record **A**: `@` dan `www` ke IP VPS, **Proxy status: DNS only (awan abu-abu)** selama langkah 2–4. Cek dari VPS: `getent hosts <domain>` dan `getent hosts www.<domain>` harus menampilkan IP VPS. Record `www` yang lupa dibuat membuat certbot gagal (`NXDOMAIN looking up A for www...`).
 
 ## 2. Siapkan server (sekali)
 
-Login SSH ke VPS sebagai user dengan sudo, lalu:
+Login SSH ke VPS sebagai user dengan sudo, lalu (ganti `prod` dengan branch rilis yang dipakai; `deploy.sh` selalu mengambil branch ini):
 
 ```sh
 sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/SudayaCompany/sudaya-company-laravel.git ~/sudaya
-sudo DOMAIN=<domain> bash ~/sudaya/deploy/scripts/provision.sh
+git clone -b prod https://github.com/SudayaCompany/sudaya-company-laravel.git ~/sudaya
+sudo DOMAIN=<domain> BRANCH=prod bash ~/sudaya/deploy/scripts/provision.sh
 ```
+
+Branch tersimpan di `/var/www/sudaya/deploy.conf` (`BRANCH=`). Di Ubuntu 26.04 PHP 8.5 datang dari repo Ubuntu sendiri; PPA `ondrej/php` yang ikut ditambahkan sudah dibekukan dan boleh dihapus: `sudo add-apt-repository --remove ppa:ondrej/php`.
 
 Skrip ini (aman diulang) memasang Nginx, PHP 8.5, **PostgreSQL 17** (database `sudaya` dengan password acak, hanya bisa diakses dari server ini), Node.js 22, Composer, certbot, firewall (hanya SSH/HTTP/HTTPS), update keamanan otomatis, user `sudaya`, folder `/var/www/sudaya`, file `.env` production dengan `APP_KEY` dan `DB_URL` yang sudah terisi, cron Laravel, dan tiga perintah:
 
@@ -70,6 +130,21 @@ sudo certbot --nginx -d <domain> -d www.<domain> --redirect -m <email-admin>
 ```
 
 Sertifikat diperpanjang otomatis oleh certbot. Cek: buka `https://<domain>`, ikon gembok tampil, dan `http://` dialihkan ke `https://`.
+
+### Nyalakan proxy Cloudflare (setelah HTTPS jalan)
+
+1. Ubah record `@` dan `www` menjadi **Proxied (awan oranye)**.
+2. **SSL/TLS → Overview: Full (strict)**. Jangan *Flexible*: halaman berputar redirect tanpa henti.
+3. **Wajib**: beri tahu Nginx IP asli pengunjung. Tanpa ini semua pengunjung terlihat sebagai IP Cloudflare, sehingga batas login dan batas pesanan bisa mengunci semua orang sekaligus:
+
+```sh
+{ echo "# IP asli pengunjung di belakang Cloudflare"
+  for ip in $(curl -fsS https://www.cloudflare.com/ips-v4) $(curl -fsS https://www.cloudflare.com/ips-v6); do echo "set_real_ip_from $ip;"; done
+  echo "real_ip_header CF-Connecting-IP;"; } | sudo tee /etc/nginx/conf.d/cloudflare-realip.conf >/dev/null
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Header hanya dipercaya dari IP Cloudflare, jadi tidak bisa dipalsukan pengunjung. Daftar IP Cloudflare sesekali berubah: ulangi perintah ini beberapa bulan sekali.
 
 ## 5. Super Admin pertama
 
@@ -108,11 +183,44 @@ Opsional: daftarkan domain di Google Search Console dan kirim `https://<domain>/
 
 ## Rilis versi baru
 
-Setelah perubahan kode di-push ke branch `main` GitHub:
+**Tidak perlu `git pull` di VPS.** `sudaya-deploy` sendiri mengunduh kode terbaru dari GitHub (branch di `/var/www/sudaya/deploy.conf`), membangun rilis baru di folder terpisah, lalu baru mengaktifkannya. Folder `~/sudaya` di VPS hanya dipakai `provision.sh` dan tidak perlu diperbarui.
+
+### Auto deploy (setelah pengecekan GitHub Actions lulus)
+
+```
+laptop: git push origin prod
+   → GitHub Actions (.github/workflows/ci.yml): Pint, TypeScript, build, test Unit/Feature, test Live di PostgreSQL 17
+       ├─ gagal → berhenti, VPS tidak berubah (tanda ✗ merah di tab Actions GitHub)
+       └─ lulus → commit didorong ke branch `deploy`
+   → VPS: cron tiap 5 menit `sudaya-deploy --auto` melihat commit baru di `deploy` → rilis
+```
+
+Menyalakan (sekali):
+
+1. Push kode yang berisi workflow ini ke `prod`, tunggu tab **Actions** di GitHub hijau. Branch `deploy` dibuat otomatis. Bila langkah "Majukan branch deploy" gagal karena izin: GitHub → Settings → Actions → General → Workflow permissions → **Read and write permissions**.
+2. Di VPS:
 
 ```sh
+sudo sed -i 's/^BRANCH=.*/BRANCH=deploy/' /var/www/sudaya/deploy.conf
+sudo sudaya-deploy          # sekali manual: memasang skrip dan cron auto deploy versi baru
+```
+
+Setelah itu cukup `git push origin prod`; perubahan tayang ±5 menit setelah tanda hijau.
+
+- **Log**: `sudo tail -n 50 /var/log/sudaya-deploy.log` (hanya terisi saat ada rilis).
+- **Migration baru tidak pernah dijalankan otomatis.** Auto deploy berhenti, mencatat commit itu sebagai gagal, dan tidak mencoba ulang. Baca isi migration-nya, lalu `ssh sudaya` → `sudo sudaya-deploy --migrate`.
+- Rilis yang gagal cek kesehatan otomatis dibatalkan dan tidak dicoba ulang; perbaiki kode lalu push commit baru.
+- **Mematikan sementara** (mis. hari ramai): `sudo sed -i 's/^BRANCH=.*/BRANCH=prod/' /var/www/sudaya/deploy.conf`. Kembalikan ke `deploy` untuk menyalakan lagi.
+- Dengan auto deploy, **setiap push ke `prod` yang lulus langsung tayang**. Coba-coba di branch lain (pull request juga dicek, tapi tidak dirilis).
+
+### Deploy manual
+
+```sh
+ssh sudaya
 sudo sudaya-deploy
 ```
+
+Deploy manual mengambil branch yang tertulis di `deploy.conf` (`deploy` bila auto deploy aktif).
 
 - Bila ada migration baru, deploy **berhenti sebelum mengubah apa pun** dan menampilkan nama file-nya. Baca isinya (`database/migrations/<nama>.php` di GitHub), lalu `sudo sudaya-deploy --migrate`.
 - Rilis tertentu: `sudo sudaya-deploy --ref <commit-atau-tag>`.
@@ -185,7 +293,8 @@ Restore database berjalan dalam satu transaksi: bila gagal, tidak ada data yang 
 
 ## Keamanan server
 
-- Login SSH memakai kunci (SSH key), lalu matikan login password (`PasswordAuthentication no` di `/etc/ssh/sshd_config`).
+- Login SSH hanya dengan kunci, root tidak bisa login, fail2ban aktif (langkah 0). Bila laptop hilang: login lewat konsol web penyedia VPS, hapus baris kunci lama di `/home/ops/.ssh/authorized_keys`, pasang kunci baru.
+- Jangan pasang Dokploy/Coolify/Traefik di VPS ini (berebut port 80/443 dengan Nginx). Port yang dibuka Docker menembus `ufw`; bila terpaksa memakai Docker, ikat ke `127.0.0.1`.
 - PostgreSQL hanya mendengarkan `localhost` dan port 5432 tidak dibuka di firewall. Jangan membukanya ke internet; untuk melihat data dari laptop pakai SSH tunnel (`ssh -L 5432:127.0.0.1:5432 <user>@<ip-vps>`).
 - `.env` hanya bisa dibaca root dan user `sudaya` (640). Bila password database bocor: `sudo -u postgres psql -c "alter role sudaya password '<baru>'"`, ganti di `DB_URL`, `sudo sudaya-artisan optimize`, reload PHP-FPM.
 - Foto absen dan bukti stok ada di `shared/storage/app/private` dan hanya keluar lewat halaman berizin; foto menu di `shared/storage/app/public` memang publik.

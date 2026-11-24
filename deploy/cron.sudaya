@@ -1,6 +1,9 @@
 # Sudaya Coffee: dipasang provision.sh ke /etc/cron.d/sudaya.
-# Satu baris cukup: scheduler Laravel menjalankan backup harian 02.30 WIB, hapus foto absen
+# Baris pertama: scheduler Laravel menjalankan backup harian 02.30 WIB, hapus foto absen
 # > 90 hari 03.15 WIB, dan heartbeat yang dicek `sudaya:doctor`.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 * * * * * sudaya cd /var/www/sudaya/current && php artisan schedule:run >> /dev/null 2>&1
+# Auto deploy tiap 5 menit: hanya aktif bila BRANCH=deploy di /var/www/sudaya/deploy.conf (branch
+# yang dimajukan GitHub Actions setelah pengecekan lulus). Diam bila tidak ada commit baru.
+*/5 * * * * root /usr/local/sbin/sudaya-deploy --auto >> /var/log/sudaya-deploy.log 2>&1

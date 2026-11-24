@@ -1,0 +1,91 @@
+# Pengecekan otomatis tiap push ke prod (dan tiap pull request). Bila SEMUA lulus, commit ini
+# didorong ke branch `deploy`; VPS (cron `sudaya-deploy --auto`) hanya merilis branch itu.
+# Commit yang gagal pengecekan tidak pernah sampai ke VPS. Lihat docs/DEPLOY_VPS.md §Auto deploy.
+name: CI
+
+on:
+  push:
+    branches: [prod]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sudaya
+          POSTGRES_PASSWORD: sudaya
+          POSTGRES_DB: sudaya_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pgsql, pdo_pgsql, intl, bcmath, zip, mbstring
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependency
+        run: |
+          composer install --no-interaction --no-progress --prefer-dist
+          npm ci --no-audit --no-fund
+
+      - name: Format PHP (Pint)
+        run: vendor/bin/pint --test
+
+      - name: TypeScript
+        run: npx tsc --noEmit
+
+      - name: Build tampilan
+        run: npm run build
+
+      - name: Test Unit + Feature
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test
+
+      # Database sekali pakai di runner ini (bukan production); password di bawah hanya untuk CI.
+      - name: Test Live (PostgreSQL 17)
+        env:
+          DB_CONNECTION: pgsql
+          DB_URL: postgresql://sudaya:sudaya@127.0.0.1:5432/sudaya_ci?sslmode=disable
+          SUDAYA_ADMIN_PASSWORD: ci-only-password-123
+        run: |
+          php artisan migrate --force
+          php artisan db:seed --force
+          php artisan sudaya:admin-bootstrap --email=ci@example.test --name="CI Admin"
+          php artisan test -c phpunit.live.xml --testsuite Live
+
+  promote:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Tanpa --force: commit lama yang selesai belakangan tidak bisa memundurkan branch deploy.
+      - name: Majukan branch deploy
+        run: git push origin "${GITHUB_SHA}:refs/heads/deploy"

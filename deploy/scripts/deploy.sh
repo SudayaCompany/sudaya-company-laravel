@@ -7,6 +7,9 @@
 #   sudo sudaya-deploy --migrate        izinkan migration database baru (baca isinya dulu!)
 #   sudo sudaya-deploy --first          deploy pertama: pasang database baru (schema + data awal)
 #   sudo sudaya-deploy --schema-only    server pengganti: pasang schema tanpa data awal, lalu sudaya:restore
+#   sudaya-deploy --auto                dari cron tiap 5 menit: rilis commit baru di branch `deploy`
+#                                       (hanya commit yang lulus GitHub Actions); diam bila tidak ada
+#                                       yang baru, bila BRANCH bukan `deploy`, atau commit ini pernah gagal
 #
 # Alur: unduh kode ke folder rilis baru → composer + build aset → (migration) → optimize →
 # pindah symlink `current` (atomik) → reload PHP-FPM → cek /up dan /api/health. Bila cek gagal,
@@ -33,8 +36,10 @@ REF="$BRANCH"
 MIGRATE=0
 FIRST=0
 SEED=1
+AUTO=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --auto) AUTO=1; shift ;;
     --ref) REF="${2:?--ref butuh commit/tag}"; shift 2 ;;
     --migrate) MIGRATE=1; shift ;;
     --first) FIRST=1; MIGRATE=1; shift ;;
@@ -46,14 +51,19 @@ done
 
 mkdir -p /run/lock
 exec 9>/run/lock/sudaya-deploy.lock
-flock -n 9 || die "deploy lain sedang berjalan"
+if ! flock -n 9; then
+  [ "$AUTO" = 1 ] && exit 0
+  die "deploy lain sedang berjalan"
+fi
+# Auto deploy hanya dari branch `deploy`: GitHub Actions memajukannya setelah semua pengecekan lulus.
+if [ "$AUTO" = 1 ] && [ "$BRANCH" != deploy ]; then exit 0; fi
 
 [ -f "$APP_DIR/shared/.env" ] || die "$APP_DIR/shared/.env tidak ada"
 if grep -Eq '^DB_URL=$' "$APP_DIR/shared/.env"; then
   die "DB_URL di $APP_DIR/shared/.env masih kosong (provision.sh mengisinya otomatis)"
 fi
 
-step "Ambil kode ($REF)"
+[ "$AUTO" = 1 ] || step "Ambil kode ($REF)"
 if [ ! -d "$APP_DIR/repo.git" ]; then
   as_app git clone --quiet --mirror "$REPO_URL" "$APP_DIR/repo.git"
 fi
@@ -62,11 +72,18 @@ SHA="$(as_app git --git-dir="$APP_DIR/repo.git" rev-parse --verify --quiet "${RE
 NAME="$(date -u +%Y%m%d-%H%M%S)-${SHA:0:7}"
 REL="$APP_DIR/releases/$NAME"
 PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+AUTO_FAILED="$APP_DIR/auto-deploy.failed"
+if [ "$AUTO" = 1 ]; then
+  # Sudah aktif, atau pernah gagal otomatis (mis. ada migration baru): tunggu commit berikutnya / deploy manual.
+  [ "${PREV##*-}" = "${SHA:0:7}" ] && exit 0
+  [ "$(cat "$AUTO_FAILED" 2>/dev/null)" = "$SHA" ] && exit 0
+  printf '\n===== %s auto deploy =====\n' "$(date '+%F %T')"
+fi
 echo "commit $SHA → $REL"
 
 # Rilis yang gagal sebelum aktif selalu dibuang; rilis yang sudah aktif disimpan.
 ACTIVATED=0
-trap '[ "$ACTIVATED" = 1 ] || rm -rf "$REL"' EXIT
+trap 'rc=$?; [ "$ACTIVATED" = 1 ] || rm -rf "$REL"; if [ "$AUTO" = 1 ] && [ "$rc" != 0 ]; then echo "$SHA" > "$AUTO_FAILED"; fi' EXIT
 
 as_app mkdir -p "$REL"
 as_app bash -c "git --git-dir='$APP_DIR/repo.git' archive '$SHA' | tar -x -C '$REL'"
@@ -154,4 +171,6 @@ printf '\n\033[1;32mSelesai: %s aktif.\033[0m Cek lengkap: sudo sudaya-artisan s
 # `install` membuat file baru, jadi skrip yang sedang berjalan tidak terganggu.
 install -m 755 "$REL/deploy/scripts/rollback.sh" /usr/local/sbin/sudaya-rollback
 install -m 755 "$REL/deploy/scripts/deploy.sh" /usr/local/sbin/sudaya-deploy
+install -m 644 "$REL/deploy/cron.sudaya" /etc/cron.d/sudaya
+rm -f "$AUTO_FAILED"
 exit 0
