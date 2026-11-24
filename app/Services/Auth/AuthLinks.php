@@ -14,6 +14,15 @@ final class AuthLinks
     /** Sama dengan masa berlaku link Supabase Auth sebelumnya. */
     public const TTL_SECONDS = 24 * 60 * 60;
 
+    /** Dari APP_URL, bukan header Host, supaya link tidak bisa diarahkan ke domain lain. */
+    public static function confirmUrl(string $token): string
+    {
+        return rtrim((string) config('app.url'), '/').'/auth/confirm?'.http_build_query([
+            'token' => $token,
+            'next' => '/auth/set-password',
+        ]);
+    }
+
     /** Membuat link baru; link lama yang belum dipakai untuk user dan jenis ini dibatalkan. */
     public function create(string $userId, string $type): string
     {

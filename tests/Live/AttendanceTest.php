@@ -3,12 +3,14 @@
 namespace Tests\Live;
 
 use App\Exceptions\AccessException;
+use App\Http\Controllers\Admin\EmployeeController;
 use App\Services\Attendance\AttendanceAdmin;
 use App\Services\Attendance\AttendanceEngine;
 use App\Services\Attendance\AttendancePhotoStorage;
 use App\Services\Attendance\Employees;
 use App\Services\Audit\AuditContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -338,6 +340,30 @@ class AttendanceTest extends LiveTestCase
         $this->assertSame(['Karyawan Baru QA'], array_column($employees->list($this->actor('ownerA'), ['status' => 'inactive'])['rows'], 'fullName'));
         $this->expectAccess('forbidden', fn () => $employees->list($this->actor('cashierA'), []));
         $this->expectAccess('not_found', fn () => $employees->get($this->actor('superB'), $id));
+    }
+
+    public function test_karyawan_baru_sekalian_akun_login(): void
+    {
+        $A = static::$fixture['A'];
+        $email = 'karyawan-'.bin2hex(random_bytes(4)).'@example.test';
+        $send = function (array $body) {
+            $request = Request::create('/admin/employees', 'POST', $body);
+            $request->setLaravelSession($this->app['session.store']);
+            $request->setUserResolver(fn () => $this->actor('adminA'));
+
+            return app(EmployeeController::class)->store($request);
+        };
+        $base = ['employeeCode' => 'QA-AKUN', 'fullName' => 'Karyawan Akun QA', 'outletId' => $A['outletId'], 'createAccount' => '1', 'email' => $email, 'roleId' => $A['roles']['cashier']];
+
+        // Data karyawan gagal: akun yang sudah dibuat di langkah yang sama ikut batal.
+        $this->expectAccess('invalid', fn () => $send([...$base, 'employeeCode' => 'x']), '/Kode karyawan/');
+        $this->assertFalse(DB::table('users')->where('email', $email)->exists());
+
+        $send($base);
+        $user = DB::table('users')->where('email', $email)->first();
+        $this->assertNotNull($user);
+        $this->assertSame($user->id, DB::table('employees')->where('company_id', $A['id'])->where('employee_code', 'QA-AKUN')->value('user_id'));
+        $this->assertTrue(DB::table('user_roles')->where('user_id', $user->id)->where('role_id', $A['roles']['cashier'])->where('outlet_id', $A['outletId'])->exists());
     }
 
     public function test_pengaturan_lokasi_outlet(): void

@@ -27,9 +27,11 @@ type Props = {
   employee: Employee | null;
   outlets: { id: string; name: string }[];
   accounts: { id: string; fullName: string; email: string | null }[];
+  /** Hanya ada di form karyawan baru, dan hanya bila boleh mengelola akun staf. */
+  roles?: { id: string; name: string }[];
 };
 
-export default function EmployeeForm({ employee, outlets, accounts }: Props) {
+export default function EmployeeForm({ employee, outlets, accounts, roles = [] }: Props) {
   useInlineFlashError();
   const editing = employee !== null;
   const [values, setValues] = useState({
@@ -41,6 +43,10 @@ export default function EmployeeForm({ employee, outlets, accounts }: Props) {
     joinedAt: employee?.joinedAt ?? "",
     userId: employee?.userId ?? "",
     isActive: employee?.isActive ?? true,
+    // Karyawan baru langsung dibuatkan akun login (bila boleh), jadi tidak perlu ke menu Staf dulu.
+    createAccount: !editing && roles.length > 0,
+    email: "",
+    roleId: "",
   });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,17 +101,46 @@ export default function EmployeeForm({ employee, outlets, accounts }: Props) {
                 <Input id="employee-joined" type="date" value={values.joinedAt} onChange={set("joinedAt")} />
               </Field>
             </div>
-            <Field label="Akun staf (untuk absen dari HP)" htmlFor="employee-account" hint="Hanya akun aktif yang belum ditautkan ke karyawan lain. Buat akun dulu di menu Staf bila belum ada.">
-              <NativeSelect id="employee-account" className="w-full" value={values.userId} onChange={set("userId")}>
-                <NativeSelectOption value="">Belum ditautkan</NativeSelectOption>
-                {accounts.map((a) => (
-                  <NativeSelectOption key={a.id} value={a.id}>
-                    {a.fullName}
-                    {a.email ? ` · ${a.email}` : ""}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
+            {!editing && roles.length > 0 ? (
+              <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border p-3">
+                <span className="flex flex-col">
+                  <span className="text-sm font-medium">Buatkan akun login sekalian</span>
+                  <span className="text-xs text-muted-foreground">Untuk absen dari HP dan memakai aplikasi. Link undangan muncul setelah disimpan.</span>
+                </span>
+                <Switch checked={values.createAccount} onCheckedChange={(checked) => setValues((v) => ({ ...v, createAccount: checked }))} aria-label="Buatkan akun login sekalian" />
+              </label>
+            ) : null}
+            {values.createAccount ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Email login" htmlFor="employee-email">
+                  <Input id="employee-email" type="email" autoComplete="off" value={values.email} onChange={set("email")} required maxLength={254} />
+                </Field>
+                <Field label="Peran" htmlFor="employee-role" hint="Berlaku di outlet yang dipilih di atas.">
+                  <NativeSelect id="employee-role" className="w-full" value={values.roleId} onChange={set("roleId")} required>
+                    <NativeSelectOption value="" disabled>
+                      Pilih peran
+                    </NativeSelectOption>
+                    {roles.map((r) => (
+                      <NativeSelectOption key={r.id} value={r.id}>
+                        {r.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </div>
+            ) : (
+              <Field label="Akun staf (untuk absen dari HP)" htmlFor="employee-account" hint="Hanya akun aktif yang belum ditautkan ke karyawan lain. Buat akun dulu di menu Staf bila belum ada.">
+                <NativeSelect id="employee-account" className="w-full" value={values.userId} onChange={set("userId")}>
+                  <NativeSelectOption value="">Belum ditautkan</NativeSelectOption>
+                  {accounts.map((a) => (
+                    <NativeSelectOption key={a.id} value={a.id}>
+                      {a.fullName}
+                      {a.email ? ` · ${a.email}` : ""}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
             {editing ? (
               <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border p-3">
                 <span className="flex flex-col">

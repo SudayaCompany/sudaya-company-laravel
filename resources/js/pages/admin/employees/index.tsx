@@ -1,8 +1,9 @@
-import { Head, Link, router } from "@inertiajs/react";
+import { Head, Link, router, usePage } from "@inertiajs/react";
 import { LinkIcon, PencilIcon, PlusIcon, SearchIcon, UnlinkIcon, UsersIcon } from "lucide-react";
 import { useRef } from "react";
 
 import { EmptyState } from "@/components/empty-state";
+import { OneTimeLink } from "@/components/one-time-link";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -42,6 +43,8 @@ export default function Employees({ outlets, params, rows, canCreate }: Props) {
     );
   };
   const unlinked = rows.filter((r) => !r.linked && r.isActive).length;
+  // Link undangan akun baru dari form karyawan; hanya ada di respons pertama setelah simpan.
+  const inviteLink = (usePage().flash as { link?: unknown }).link;
 
   return (
     <AdminLayout>
@@ -53,6 +56,7 @@ export default function Employees({ outlets, params, rows, canCreate }: Props) {
           </Link>
         ) : null}
       </PageHeader>
+      {typeof inviteLink === "string" ? <OneTimeLink title="Link undangan akun karyawan" url={inviteLink} /> : null}
 
       <div className="flex flex-wrap gap-2">
         <div className="relative w-full sm:w-72">
