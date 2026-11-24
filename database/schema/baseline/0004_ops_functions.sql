@@ -1,11 +1,11 @@
 -- Epic 04 — fungsi operasional database.
 --
 -- 1. Ledger stok append-only (trigger).
--- 2. Kedaluwarsa order belum dibayar (fungsi idempotent + pg_cron).
--- 3. Pembersihan counter rate limit (pg_cron).
+-- 2. Kedaluwarsa order belum dibayar (fungsi idempotent, dijadwalkan scheduler Laravel).
+-- 3. Pembersihan counter rate limit (scheduler Laravel).
 --
--- Semua fungsi hanya bisa dieksekusi role server (postgres); EXECUTE dicabut
--- dari public/anon/authenticated agar tidak bisa dipanggil lewat REST/RPC.
+-- Semua fungsi hanya bisa dieksekusi pemilik database (user aplikasi); EXECUTE
+-- dicabut dari PUBLIC.
 
 -- 1. Ledger append-only -------------------------------------------------------
 -- UPDATE/DELETE/TRUNCATE ditolak. Pengecualian HANYA untuk pembersihan data
@@ -30,7 +30,7 @@ CREATE TRIGGER "inventory_transactions_immutable"
 CREATE TRIGGER "inventory_transactions_no_truncate"
   BEFORE TRUNCATE ON "public"."inventory_transactions"
   FOR EACH STATEMENT EXECUTE FUNCTION public.inventory_ledger_immutable();--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.inventory_ledger_immutable() FROM PUBLIC, anon, authenticated;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.inventory_ledger_immutable() FROM PUBLIC;--> statement-breakpoint
 
 -- 2. Kedaluwarsa order belum dibayar ------------------------------------------
 -- Idempotent & aman dijalankan paralel:
@@ -86,9 +86,9 @@ BEGIN
        'Batas waktu pembayaran habis');
 
     -- Sinyal realtime tanpa data (sama dengan order engine).
-    PERFORM realtime.send('{}'::jsonb, 'changed', 'outlet-orders:' || r.outlet_id::text, false);
+    PERFORM public.signal_topic('outlet-orders:' || r.outlet_id::text);
     IF r.access_token_hash IS NOT NULL THEN
-      PERFORM realtime.send('{}'::jsonb, 'changed', 'order:' || left(r.access_token_hash, 40), false);
+      PERFORM public.signal_topic('order:' || left(r.access_token_hash, 40));
     END IF;
 
     expired_count := expired_count + 1;
@@ -96,10 +96,6 @@ BEGIN
   RETURN expired_count;
 END;
 $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.expire_pending_orders(integer, uuid) FROM PUBLIC, anon, authenticated;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.expire_pending_orders(integer, uuid) FROM PUBLIC;
 
--- 3. Jadwal (pg_cron, berjalan di database — tidak bergantung serverless) ----
-CREATE EXTENSION IF NOT EXISTS pg_cron;--> statement-breakpoint
--- cron.schedule dengan nama job yang sama = update (idempotent).
-SELECT cron.schedule('sudaya-expire-pending-orders', '* * * * *', 'select public.expire_pending_orders(500)');--> statement-breakpoint
-SELECT cron.schedule('sudaya-prune-rate-limits', '*/10 * * * *', 'delete from public.rate_limit_counters where expires_at < now()');
+-- 3. Jadwal: scheduler Laravel (routes/console.php), bukan pg_cron, agar jalan di PostgreSQL biasa.

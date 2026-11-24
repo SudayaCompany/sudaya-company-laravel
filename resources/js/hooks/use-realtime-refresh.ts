@@ -1,31 +1,24 @@
-import { router, usePage } from "@inertiajs/react";
-import { RealtimeClient } from "@supabase/realtime-js";
+import { router } from "@inertiajs/react";
 import { useEffect, useState } from "react";
-
-import type { SharedProps } from "@/types";
 
 export type RealtimeState = "connecting" | "live" | "polling";
 
-const REALTIME_EVENT = "changed";
+/** Jeda cek versi sinyal. Satu request kecil tanpa sesi (lookup satu baris). */
+const SIGNAL_MS = 3_000;
 
 /**
- * Berlangganan sinyal broadcast (tanpa data) lalu memuat ulang props halaman lewat
- * server, sehingga data tetap diambil lewat jalur yang memeriksa izin. Jika Realtime
- * gagal tersambung, beralih ke polling.
+ * Mengecek versi sinyal topik (tanpa data) di /api/signal; bila berubah, props halaman
+ * dimuat ulang lewat server, sehingga data tetap diambil lewat jalur yang memeriksa izin.
+ * Jika sinyal gagal dicek, halaman dimuat ulang penuh setiap `pollMs` sampai pulih.
  *
- * Setelah halaman ditinggalkan semuanya berhenti total. Berhenti berlangganan memicu status
- * "CLOSED"; dulu status itu menyalakan polling lagi tanpa pernah dimatikan, sehingga halaman
- * berikutnya (mis. Kas setelah Pesanan masuk) dimuat ulang terus tiap beberapa detik, antrean
- * request menumpuk, dan menu terasa macet. Muat ulang juga tidak pernah bertumpuk: sinyal yang
+ * Setelah halaman ditinggalkan semuanya berhenti total; timer yang tertinggal dulu membuat
+ * halaman berikutnya (mis. Kas setelah Pesanan masuk) dimuat ulang terus, antrean request
+ * menumpuk, dan menu terasa macet. Muat ulang juga tidak pernah bertumpuk: sinyal yang
  * datang saat masih memuat digabung menjadi satu muat ulang berikutnya.
  */
 export function useRealtimeRefresh(topic: string | null, only: string[], pollMs = 15_000): RealtimeState {
-  const { realtime } = usePage<SharedProps>().props;
   const [state, setState] = useState<RealtimeState>("connecting");
   const onlyKey = only.join(",");
-  // Nilai primitif: objek props baru dengan isi sama tidak boleh memutus & menyambung ulang.
-  const realtimeUrl = realtime?.url ?? null;
-  const realtimeKey = realtime?.key ?? null;
 
   useEffect(() => {
     if (!topic) return;
@@ -69,43 +62,45 @@ export function useRealtimeRefresh(topic: string | null, only: string[], pollMs 
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = null;
     };
+    let signalTimer: ReturnType<typeof setTimeout> | null = null;
+    let version: number | null = null;
+    const controller = new AbortController();
+
+    const check = async () => {
+      signalTimer = null;
+      try {
+        const response = await fetch(`/api/signal?topic=${encodeURIComponent(topic)}`, {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(String(response.status));
+        const next = Number((await response.json()).version);
+        if (disposed) return;
+        stopPolling();
+        setState("live");
+        // Sinyal pertama juga memuat ulang: tangkap perubahan yang terjadi selama menyambung.
+        if (version !== next) refresh();
+        version = next;
+      } catch {
+        if (disposed) return;
+        startPolling();
+      }
+      if (!disposed) signalTimer = setTimeout(check, SIGNAL_MS);
+    };
+
     const dispose = () => {
       disposed = true;
+      controller.abort();
+      if (signalTimer) clearTimeout(signalTimer);
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = null;
       stopPolling();
     };
 
-    if (!realtimeUrl || !realtimeKey) {
-      startPolling();
-      return dispose;
-    }
-
-    const client = new RealtimeClient(`${realtimeUrl.replace(/^http/, "ws")}/realtime/v1`, { params: { apikey: realtimeKey } });
-    const fallback = setTimeout(startPolling, 8_000);
-    const channel = client
-      .channel(topic, { config: { private: false } })
-      .on("broadcast", { event: REALTIME_EVENT }, refresh)
-      .subscribe((status) => {
-        if (disposed) return;
-        if (status === "SUBSCRIBED") {
-          clearTimeout(fallback);
-          stopPolling();
-          setState("live");
-          // Tangkap perubahan yang terjadi selama menyambung.
-          refresh();
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          startPolling();
-        }
-      });
-
-    return () => {
-      dispose();
-      clearTimeout(fallback);
-      void client.removeChannel(channel);
-      void client.disconnect();
-    };
-  }, [topic, onlyKey, pollMs, realtimeUrl, realtimeKey]);
+    void check();
+    return dispose;
+  }, [topic, onlyKey, pollMs]);
 
   return topic ? state : "polling";
 }

@@ -9,7 +9,7 @@ return [
     // Dibaca `sudaya:doctor` (backup terbaru < 26 jam). Kosong = backup tidak dijadwalkan.
     'backup_dir' => env('BACKUP_DIR'),
 
-    // Program pg_dump/pg_restore (versi mayor ≥ server Supabase, kini 17). Isi path lengkap
+    // Program pg_dump/pg_restore (versi mayor ≥ server PostgreSQL, di VPS 17). Isi path lengkap
     // bila bukan yang ada di PATH, mis. /usr/lib/postgresql/17/bin/pg_dump.
     'pg_dump' => env('PG_DUMP_BINARY', 'pg_dump'),
     'pg_restore' => env('PG_RESTORE_BINARY', 'pg_restore'),

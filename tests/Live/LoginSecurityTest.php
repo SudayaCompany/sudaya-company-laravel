@@ -43,7 +43,7 @@ class LoginSecurityTest extends LiveTestCase
         }
     }
 
-    /** Counter diisi langsung agar tidak memicu rate limit Supabase Auth sendiri. */
+    /** Counter diisi langsung agar test tidak perlu puluhan request login sungguhan. */
     private function seedCounter(string $key, int $count, string $expiresIn = '15 minutes'): void
     {
         DB::statement(
@@ -161,18 +161,29 @@ class LoginSecurityTest extends LiveTestCase
         $this->assertGuest();
         $this->assertSame(0, $this->counter("login:email:{$inactive['email']}")->count);
         $this->assertSame(0, $this->ctx()->countAudit($company['id'], 'auth.login_failed', $inactive['id']));
-        // Session Supabase yang sempat dibuat langsung ditutup.
-        $this->assertSame(0, DB::table('auth.sessions')->where('user_id', $inactive['id'])->count());
     }
 
-    public function test_akun_auth_yang_bukan_staf_ditolak_dan_session_supabase_ditutup(): void
+    public function test_undangan_belum_dibuka_dan_email_tak_dikenal_ditolak_dengan_pesan_sama(): void
     {
-        $outsider = $this->ctx()->createAuthAccount();
-        $this->track($outsider['email']);
+        $company = static::$fixture['company'];
+        $invited = $this->ctx()->createUser($company, [['role' => 'barista']]);
+        $unknown = $this->ctx()->newEmail();
+        $this->track($invited['email']);
+        $this->track($unknown);
 
-        $this->assertSame('Akun ini belum terdaftar sebagai staf Sudaya.', $this->formError($this->login($outsider['email'], $outsider['password'])));
+        // Akun tanpa password (undangan belum dibuka) tidak bisa login dengan password apa pun.
+        $this->assertSame(self::WRONG, $this->formError($this->login($invited['email'], LiveContext::newPassword())));
+        $this->assertSame(self::WRONG, $this->formError($this->login($unknown, LiveContext::newPassword())));
         $this->assertGuest();
-        $this->assertSame(0, DB::table('auth.sessions')->where('user_id', $outsider['id'])->count());
+    }
+
+    public function test_password_disimpan_sebagai_hash(): void
+    {
+        $staff = static::$fixture['staff'];
+        $stored = (string) DB::table('users')->where('id', $staff['id'])->value('password');
+
+        $this->assertNotSame($staff['password'], $stored);
+        $this->assertTrue(password_verify($staff['password'], $stored));
     }
 
     public function test_staf_tanpa_role_ditolak(): void

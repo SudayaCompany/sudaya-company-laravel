@@ -12,7 +12,6 @@ export type AuthProps = {
 
 export type SharedProps = {
   auth: AuthProps;
-  realtime: { url: string; key: string } | null;
   /** Kunci publik Web Push; hanya untuk akun yang memproses pesanan. */
   push?: { publicKey: string } | null;
 };

@@ -5,9 +5,10 @@ namespace Tests\Unit;
 use App\Services\System\DatabaseBackup;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
-/** `php artisan sudaya:backup`: pg_dump public + auth, dicek pg_restore, rotasi, tanpa bocor kredensial. */
+/** `php artisan sudaya:backup`: pg_dump public, dicek pg_restore, arsip foto, rotasi, tanpa bocor kredensial. */
 class DatabaseBackupTest extends TestCase
 {
     private string $dir;
@@ -89,7 +90,7 @@ class DatabaseBackupTest extends TestCase
         $this->assertFileExists($result['file']);
         $this->assertMatchesRegularExpression('/sudaya-\d{8}-\d{6}\.dump$/', $result['file']);
         $content = (string) file_get_contents($result['file']);
-        $this->assertStringStartsWith('PGDMP|--format=custom --no-owner --no-privileges --schema=public --schema=auth --exclude-table-data=public.migrations --exclude-table-data=auth.schema_migrations --exclude-table-data=auth.sessions --exclude-table-data=auth.refresh_tokens', $content);
+        $this->assertStringStartsWith('PGDMP|--format=custom --no-owner --no-privileges --schema=public --exclude-table-data=public.migrations --exclude-table-data=public.auth_links --exclude-table-data=public.realtime_signals|', $content);
         $this->assertStringContainsString('|aws-0-ap-southeast-1.pooler.supabase.com|', $content);
         $this->assertStringNotContainsString('p@ss/w0rd', $content, 'password tidak lewat argumen');
         $this->assertSame(3, $result['tables']);
@@ -97,6 +98,28 @@ class DatabaseBackupTest extends TestCase
         $this->assertFileDoesNotExist($old);
         $this->assertFileExists($recent);
         $this->assertFileExists($other, 'file tanpa awalan sudaya- tidak disentuh walau lama');
+        $this->assertSame([], glob($this->dir.'/*.part'));
+    }
+
+    public function test_arsip_foto_berisi_folder_foto_dan_arsip_lama_dirotasi(): void
+    {
+        $root = $this->dir.'/app';
+        File::ensureDirectoryExists($root.'/public/menu-images');
+        File::ensureDirectoryExists($root.'/private/attendance-evidence');
+        file_put_contents($root.'/public/menu-images/a.jpg', 'menu');
+        file_put_contents($root.'/private/attendance-evidence/b.jpg', 'absen');
+        $old = $this->dir.'/sudaya-files-20260101-000000.tar.gz';
+        file_put_contents($old, 'x');
+        touch($old, time() - 20 * 86400);
+
+        $result = (new DatabaseBackup)->archiveFiles($this->dir, 14, $root, ['public', 'private', 'tidak-ada']);
+
+        $this->assertMatchesRegularExpression('/sudaya-files-\d{8}-\d{6}\.tar\.gz$/', $result['file']);
+        $listing = new Process(['tar', '-tzf', basename($result['file'])], $this->dir);
+        $listing->mustRun();
+        $this->assertStringContainsString('public/menu-images/a.jpg', $listing->getOutput());
+        $this->assertStringContainsString('private/attendance-evidence/b.jpg', $listing->getOutput());
+        $this->assertSame(['sudaya-files-20260101-000000.tar.gz'], $result['removed']);
         $this->assertSame([], glob($this->dir.'/*.part'));
     }
 

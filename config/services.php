@@ -28,12 +28,6 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
-    'supabase' => [
-        'url' => env('SUPABASE_URL'),
-        'publishable_key' => env('SUPABASE_PUBLISHABLE_KEY'),
-        'service_role_key' => env('SUPABASE_SERVICE_ROLE_KEY'),
-    ],
-
     // APK Android aplikasi staf (Trusted Web Activity), opsional setelah domain production ada.
     // sha256 = sidik jari sertifikat penandatangan APK; pisahkan dengan koma bila lebih dari satu.
     'android' => [

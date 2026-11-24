@@ -8,13 +8,13 @@ use App\Services\Auth\AccessLoader;
 use App\Services\Security\LoginLimits;
 use App\Services\Security\RateLimits;
 use App\Services\Seed\InitialData;
-use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
- * Fixture untuk test yang memakai Supabase dan database sungguhan. Semua data
+ * Fixture untuk test yang memakai database PostgreSQL sungguhan. Semua data
  * memakai prefix unik per run dan dihapus di cleanup(), hanya berdasarkan id
  * yang dibuat run ini. Password test dibuat acak di memori dan tidak pernah dicetak.
  * Prefix sama dengan tests/helpers/live.ts di Next.js, jadi skrip pembersih lama tetap berlaku.
@@ -81,7 +81,8 @@ final class LiveContext
     }
 
     /**
-     * Membuat akun Supabase Auth + user aplikasi dengan role tertentu.
+     * Membuat akun staf (email + hash password di `users`) dengan role tertentu.
+     * Tanpa password = undangan yang belum dibuka (belum bisa login).
      *
      * @param  list<array{role: string, outlet?: 'company'|'outlet'}>  $assignments
      * @return array{id: string, email: string, password: ?string, fullName: string}
@@ -90,10 +91,14 @@ final class LiveContext
     {
         $email = $this->newEmail();
         $password = $withPassword ? self::newPassword() : null;
-        $id = $this->createAuthUser($email, $password);
         $fullName ??= 'Test '.implode('+', array_column($assignments, 'role')).' '.bin2hex(random_bytes(2));
 
-        DB::table('users')->insert(['id' => $id, 'company_id' => $company['id'], 'full_name' => $fullName]);
+        $id = DB::table('users')->insertGetId([
+            'company_id' => $company['id'],
+            'full_name' => $fullName,
+            'email' => $email,
+            'password' => $password === null ? null : Hash::make($password),
+        ]);
         foreach ($assignments as $assignment) {
             DB::table('user_roles')->insert([
                 'user_id' => $id,
@@ -122,15 +127,6 @@ final class LiveContext
         return app(AccessLoader::class)->currentUser($userId) ?? throw new RuntimeException('user tidak ada');
     }
 
-    /** Akun Supabase Auth saja, tanpa user aplikasi (bukan staf). */
-    public function createAuthAccount(bool $withPassword = true): array
-    {
-        $email = $this->newEmail();
-        $password = $withPassword ? self::newPassword() : null;
-
-        return ['id' => $this->createAuthUser($email, $password), 'email' => $email, 'password' => $password];
-    }
-
     public function countAudit(string $companyId, string $action, ?string $entityId = null): int
     {
         return DB::table('audit_logs')
@@ -143,17 +139,6 @@ final class LiveContext
     public function trackRateLimitKey(string $key): void
     {
         $this->rateLimitKeys[RateLimits::hash($key)] = true;
-    }
-
-    public function admin(): PendingRequest
-    {
-        $key = (string) config('services.supabase.service_role_key');
-
-        return Http::baseUrl((string) config('services.supabase.url'))
-            ->withHeaders(['apikey' => $key])
-            ->withToken($key)
-            ->acceptJson()
-            ->timeout(20);
     }
 
     public function cleanup(): void
@@ -194,7 +179,7 @@ final class LiveContext
                 ->whereIn('outlet_id', DB::table('outlets')->whereIn('company_id', $this->companyIds)->select('id'))
                 ->delete();
             DB::table('customers')->whereIn('company_id', $this->companyIds)->delete();
-            // Setelah orders: pg_cron bisa menulis `order.expired` selama order pending masih ada.
+            // Setelah orders: scheduler bisa menulis `order.expired` selama order pending masih ada.
             // Audit log append-only: DELETE hanya dengan flag maintenance di transaksi
             // yang sama, dan dibatasi ke company test run ini.
             DB::transaction(function () {
@@ -203,26 +188,22 @@ final class LiveContext
             });
         }
 
-        // ON DELETE CASCADE ke public.users lalu user_roles.
-        $authUsers = DB::table('auth.users')->where('email', 'like', $this->emailPrefix.'%')->get(['id', 'email']);
-        foreach ($authUsers as $user) {
-            // Counter login akun test (tanpa IP tepercaya di lingkungan test), dari jalur login mana pun.
-            foreach (LoginLimits::rules($user->email, null) as $rule) {
+        // Counter login akun test (tanpa IP tepercaya di lingkungan test), dari jalur login mana pun.
+        foreach (DB::table('users')->where('email', 'like', $this->emailPrefix.'%')->pluck('email') as $email) {
+            foreach (LoginLimits::rules($email, null) as $rule) {
                 $this->trackRateLimitKey($rule['key']);
             }
-            $this->admin()->delete("/auth/v1/admin/users/{$user->id}")->throw();
         }
 
         if ($this->companyIds !== []) {
-            // Foto menu test: <companyId>/<brandId>/<file>.
             foreach ($this->companyIds as $companyId) {
-                $this->removeStorageFolder('menu-images', $companyId);
-                $this->removeAttendancePhotos($companyId);
-                $this->removeStorageFolder('inventory-evidence', $companyId);
-                // Bukti tugas luar: outside-duty/<companyId>/<karyawan>/<file>.
-                $this->removeStorageFolder('attendance-evidence', "outside-duty/{$companyId}");
-                // Foto wajah terdaftar: faces/<companyId>/<karyawan>/<file> (12 November 2026).
-                $this->removeStorageFolder('attendance-evidence', "faces/{$companyId}");
+                // Foto menu: menu-images/<companyId>/<brandId>/<file> di disk public.
+                Storage::disk('public')->deleteDirectory("menu-images/{$companyId}");
+                Storage::disk('local')->deleteDirectory("inventory-evidence/{$companyId}");
+                // Selfie absen, bukti tugas luar, dan foto wajah terdaftar di disk privat.
+                foreach (['selfie', 'outside-duty', 'faces'] as $kind) {
+                    Storage::disk('local')->deleteDirectory("attendance-evidence/{$kind}/{$companyId}");
+                }
             }
             // Katalog dulu (FK ke brand); cascade ke outlet_products, product_modifier_groups, modifiers.
             DB::table('products')->whereIn('company_id', $this->companyIds)->delete();
@@ -230,6 +211,7 @@ final class LiveContext
             DB::table('inventory_items')->whereIn('company_id', $this->companyIds)->delete();
             DB::table('modifier_groups')->whereIn('company_id', $this->companyIds)->delete();
             DB::table('categories')->whereIn('company_id', $this->companyIds)->delete();
+            // Cascade ke user_roles dan auth_links.
             DB::table('users')->whereIn('company_id', $this->companyIds)->delete();
             DB::table('roles')->whereIn('company_id', $this->companyIds)->delete();
             DB::table('outlets')->whereIn('company_id', $this->companyIds)->delete();
@@ -239,43 +221,5 @@ final class LiveContext
         if ($this->rateLimitKeys !== []) {
             DB::table('rate_limit_counters')->whereIn('key', array_keys($this->rateLimitKeys))->delete();
         }
-    }
-
-    /** Hapus semua objek di bawah <prefix>/<subfolder>/ milik company test. */
-    private function removeStorageFolder(string $bucket, string $prefix): void
-    {
-        $folders = $this->admin()->post("/storage/v1/object/list/{$bucket}", ['prefix' => $prefix, 'limit' => 1000])->json() ?? [];
-        foreach ($folders as $folder) {
-            $files = $this->admin()->post("/storage/v1/object/list/{$bucket}", ['prefix' => "{$prefix}/{$folder['name']}", 'limit' => 1000])->json() ?? [];
-            $paths = array_map(fn ($file) => "{$prefix}/{$folder['name']}/{$file['name']}", $files);
-            if ($paths !== []) {
-                $this->admin()->delete("/storage/v1/object/{$bucket}", ['prefixes' => $paths])->throw();
-            }
-        }
-    }
-
-    /** Foto selfie test: selfie/<companyId>/<karyawan>/<YYYY-MM>/<file> di bucket privat. */
-    private function removeAttendancePhotos(string $companyId): void
-    {
-        $list = fn (string $prefix) => $this->admin()->post('/storage/v1/object/list/attendance-evidence', ['prefix' => $prefix, 'limit' => 1000])->json() ?? [];
-        foreach ($list("selfie/{$companyId}") as $employee) {
-            foreach ($list("selfie/{$companyId}/{$employee['name']}") as $month) {
-                $base = "selfie/{$companyId}/{$employee['name']}/{$month['name']}";
-                $paths = array_map(fn ($file) => "{$base}/{$file['name']}", $list($base));
-                if ($paths !== []) {
-                    $this->admin()->delete('/storage/v1/object/attendance-evidence', ['prefixes' => $paths])->throw();
-                }
-            }
-        }
-    }
-
-    private function createAuthUser(string $email, ?string $password): string
-    {
-        $body = ['email' => $email, 'email_confirm' => true];
-        if ($password !== null) {
-            $body['password'] = $password;
-        }
-
-        return $this->admin()->post('/auth/v1/admin/users', $body)->throw()->json('id');
     }
 }

@@ -22,33 +22,35 @@ Semua modul MVP dan Fase 2 PRD sudah selesai dan teruji di lingkungan developmen
 
 ## Stack
 
-PHP 8.5, Laravel 13, Inertia 3, React 19, TypeScript, Tailwind 4, Supabase (PostgreSQL, Auth, Storage, Realtime). Production: satu VPS Ubuntu (Nginx + PHP-FPM) + satu project Supabase, keduanya di Singapura ([deploy/](deploy/)).
+PHP 8.5, Laravel 13, Inertia 3, React 19, TypeScript, Tailwind 4, PostgreSQL 17. Production: semuanya di satu VPS Ubuntu (Nginx + PHP-FPM + PostgreSQL, foto di disk server), tanpa layanan luar ([deploy/](deploy/)). Sampai 23 November 2026 database, login, foto, dan realtime memakai Supabase.
 
 ## Menjalankan di lokal
 
 ```sh
 composer install
 npm install
-cp .env.example .env        # isi DB_URL dan kunci Supabase development
+cp .env.example .env        # isi DB_URL ke PostgreSQL 15+ lokal (database kosong)
 php artisan key:generate
+php artisan migrate --seed  # schema dasar + data awal
+php artisan storage:link    # foto menu di /storage
+php artisan sudaya:admin-bootstrap --email=<email> --name="<nama>"
 npm run build               # atau `npm run dev` saat mengubah tampilan
 npm run serve               # http://127.0.0.1:8000, 4 proses PHP paralel
 ```
 
 Pakai `npm run serve`, bukan `php artisan serve`/`php -S`: server bawaan PHP di Windows hanya melayani satu request dalam satu waktu, sehingga dengan database dev yang jauh, alarm kasir dan muat ulang otomatis membuat klik menu mengantre lama. Bila `php` di PATH bukan PHP 8.3+ dengan `pdo_pgsql` (mis. PHP bawaan XAMPP), skrip berhenti dengan pesan; set `PHP_BINARY` ke php.exe yang benar (Git Bash: `PHP_BINARY=C:/path/ke/php.exe npm run serve`; PowerShell: `$env:PHP_BINARY="C:\path\ke\php.exe"; npm run serve`). Opsi lain: `PORT`, `WORKERS`. Server ini juga memakai ulang koneksi database per proses dan mengirim tiap query dalam satu round trip (`DB_PERSISTENT`, `DB_DISABLE_PREPARES` hanya untuk proses server ini; `.env` tidak berubah), sehingga klik menu ke database dev yang jauh sekitar tiga kali lebih cepat. Hanya untuk lokal; production memakai Nginx + PHP-FPM (lihat [deploy/](deploy)).
 
-Database development adalah project Supabase bersama: jangan menjalankan `migrate:fresh`, `migrate:rollback`, atau `db:wipe` ke sana. Project Supabase **baru dan kosong** dipasang dengan `php artisan migrate --force` (schema dasar di [database/schema/baseline](database/schema/baseline), lalu migration Laravel); di database yang sudah berisi, schema dasar dilewati.
+Database **baru dan kosong** dipasang dengan `php artisan migrate --force` (schema dasar di [database/schema/baseline](database/schema/baseline), lalu migration Laravel); di database yang sudah berisi, schema dasar dilewati. Pesanan belum dibayar kedaluwarsa lewat scheduler: di lokal jalankan `php artisan schedule:work` bila perlu.
 
 ## Perintah operasional
 
 | Perintah | Fungsi |
 |---|---|
-| `php artisan sudaya:doctor` | Cek kesehatan sistem (konfigurasi, database, job otomatis, login, storage, cron, backup) |
-| `php artisan sudaya:backup` | Backup database ke `BACKUP_DIR` (otomatis 02.30 WIB) |
-| `php artisan sudaya:restore <file>` | Pulihkan backup ke project Supabase baru yang kosong |
-| `php artisan sudaya:storage-setup` | Buat/selaraskan bucket Supabase Storage |
+| `php artisan sudaya:doctor` | Cek kesehatan sistem (konfigurasi, database, kedaluwarsa pesanan, foto, cron, backup) |
+| `php artisan sudaya:backup` | Backup database + arsip foto ke `BACKUP_DIR` (otomatis 02.30 WIB) |
+| `php artisan sudaya:restore <file>` | Pulihkan backup ke database baru yang kosong |
 | `php artisan db:seed --force` | Data awal: company, brand, outlet, peran, izin (aman diulang) |
-| `php artisan sudaya:admin-bootstrap --email=… --name="…"` | Super Admin pertama (sekali) |
+| `php artisan sudaya:admin-bootstrap --email=… --name="…"` | Super Admin pertama (sekali; password diketik tersembunyi) |
 | `php artisan sudaya:menu-asli [--sync]` | 22 menu asli: aktif, "Harga menyusul" sampai harga diisi admin; `--sync` menyelaraskan nama/deskripsi/varian tanpa menimpa harga dari admin |
 | `php artisan sudaya:demo-menu --remove` | Hapus menu contoh |
 
@@ -56,7 +58,7 @@ Database development adalah project Supabase bersama: jangan menjalankan `migrat
 
 ```sh
 php artisan test                                       # unit dan feature, tanpa database
-php artisan test -c phpunit.live.xml --testsuite Live  # Supabase development sungguhan
+php artisan test -c phpunit.live.xml --testsuite Live  # PostgreSQL uji sungguhan (DB_URL di .env)
 php artisan test -c phpunit.live.xml --testsuite E2E   # server PHP sungguhan, CSRF aktif
 ```
 
@@ -64,7 +66,7 @@ Test live membuat company dan akun berawalan `test-<runId>-` lalu menghapusnya. 
 
 ## Keamanan
 
-Repo ini **publik**. Jangan commit `.env`, file backup, kunci Supabase, atau data pribadi. Kunci production hanya ada di `/var/www/sudaya/shared/.env` di server.
+Repo ini **publik**. Jangan commit `.env`, file backup, password database, atau data pribadi. Kunci production hanya ada di `/var/www/sudaya/shared/.env` di server.
 
 ## Dokumen latar belakang
 

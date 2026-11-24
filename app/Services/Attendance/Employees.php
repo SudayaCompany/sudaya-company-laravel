@@ -104,13 +104,12 @@ final class Employees
             throw AccessException::forbidden();
         }
         $accounts = DB::table('users')
-            ->leftJoin('auth.users as auth_users', 'auth_users.id', '=', 'users.id')
             ->where('users.company_id', $actor->company_id)
             ->where('users.is_active', true)
             ->where(fn ($q) => $q->whereNotIn('users.id', DB::table('employees')->whereNotNull('user_id')->select('user_id'))
                 ->when($currentUserId !== null, fn ($w) => $w->orWhere('users.id', $currentUserId)))
             ->orderBy('users.full_name')
-            ->get(['users.id', 'users.full_name', 'auth_users.email']);
+            ->get(['users.id', 'users.full_name', 'users.email']);
 
         return [
             'outlets' => $outlets,

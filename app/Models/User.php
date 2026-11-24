@@ -9,10 +9,7 @@ use App\Support\Access\AccessScope;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
-/**
- * Akun staf di `public.users`. Id sama dengan `auth.users.id`, jadi Supabase Auth
- * yang menyimpan email dan password. `email` dan `banned_until` berasal dari join.
- */
+/** Akun staf di `public.users`, termasuk email dan hash password untuk login. */
 class User extends Authenticatable
 {
     public $incrementing = false;
@@ -21,6 +18,8 @@ class User extends Authenticatable
 
     protected $fillable = ['id', 'company_id', 'full_name', 'phone', 'is_active'];
 
+    protected $hidden = ['password'];
+
     /** @var list<AccessGrant>|null */
     private ?array $loadedGrants = null;
 
@@ -28,7 +27,6 @@ class User extends Authenticatable
     {
         return [
             'is_active' => 'boolean',
-            'banned_until' => 'datetime',
         ];
     }
 
@@ -37,10 +35,9 @@ class User extends Authenticatable
         return $this->belongsTo(Company::class);
     }
 
-    /** Aktif di aplikasi dan tidak di-ban di Supabase Auth. */
     public function isStaffActive(): bool
     {
-        return $this->is_active && ($this->banned_until === null || $this->banned_until->isPast());
+        return (bool) $this->is_active;
     }
 
     /** @return list<AccessGrant> */

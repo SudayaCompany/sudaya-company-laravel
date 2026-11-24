@@ -11,12 +11,12 @@ final class AccessLoader
 {
     public function currentUser(string $userId): ?User
     {
-        return User::query()
-            ->with('company')
-            ->leftJoin('auth.users as auth_user', 'auth_user.id', '=', 'users.id')
-            ->select('users.*', 'auth_user.email', 'auth_user.banned_until')
-            ->where('users.id', $userId)
-            ->first();
+        return User::query()->with('company')->find($userId);
+    }
+
+    public function userByEmail(string $email): ?User
+    {
+        return User::query()->with('company')->whereRaw('lower(email) = ?', [strtolower($email)])->first();
     }
 
     /** @return list<AccessGrant> */
@@ -55,21 +55,6 @@ final class AccessLoader
         }
 
         return $grants;
-    }
-
-    /**
-     * JWT Supabase diverifikasi secara lokal, jadi token tetap "valid" sampai
-     * kedaluwarsa walau user sudah logout. Cek ke auth.sessions agar logout dan
-     * pencabutan session langsung berlaku.
-     */
-    public function isSessionActive(string $sessionId, string $userId): bool
-    {
-        return DB::selectOne(
-            'select 1 as active from auth.sessions
-             where id = ? and user_id = ? and (not_after is null or not_after > now())
-             limit 1',
-            [$sessionId, $userId],
-        ) !== null;
     }
 
     /**

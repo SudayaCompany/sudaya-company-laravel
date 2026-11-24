@@ -3,17 +3,15 @@
 namespace App\Services\System;
 
 use App\Services\Seed\InitialData;
-use App\Services\Storage\StorageBuckets;
 use App\Support\Access\Rbac;
 use App\Support\Database\BaselineSchema;
 use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
  * Pemeriksaan kesehatan sistem untuk go-live dan perawatan rutin (`php artisan sudaya:doctor`).
- * Hanya membaca: tidak ada data, schema, atau bucket yang diubah.
+ * Hanya membaca: tidak ada data, schema, atau file yang diubah.
  */
 final class SystemHealth
 {
@@ -29,8 +27,6 @@ final class SystemHealth
     /** @var list<array{group: string, label: string, status: string, message: string, hint: ?string}> */
     private array $checks = [];
 
-    public function __construct(private StorageBuckets $buckets) {}
-
     /** @return list<array{group: string, label: string, status: string, message: string, hint: ?string}> */
     public function run(): array
     {
@@ -43,10 +39,10 @@ final class SystemHealth
         });
         if ($connected) {
             $this->guard('Database', 'Schema', fn () => $this->schema());
-            $this->guard('Database', 'Job otomatis', fn () => $this->cron());
+            $this->guard('Database', 'Kedaluwarsa pesanan', fn () => $this->expiry());
             $this->guard('Data', 'Data', fn () => $this->data());
         }
-        $this->guard('Supabase', 'Supabase', fn () => $this->supabase());
+        $this->guard('Penyimpanan', 'Foto', fn () => $this->files());
         $this->guard('Operasional', 'Operasional', fn () => $this->operations());
 
         return $this->checks;
@@ -78,7 +74,7 @@ final class SystemHealth
         }
         $driver = (string) config('database.default');
         $this->add($g, 'DB_CONNECTION', $driver === 'pgsql' ? self::OK : self::FAIL, $driver, 'Isi DB_CONNECTION=pgsql');
-        foreach (['session.driver' => 'SESSION_DRIVER', 'cache.default' => 'CACHE_STORE', 'cache.stores.auth_tokens.driver' => 'AUTH_TOKEN_CACHE_DRIVER'] as $key => $env) {
+        foreach (['session.driver' => 'SESSION_DRIVER', 'cache.default' => 'CACHE_STORE'] as $key => $env) {
             $value = (string) config($key);
             $this->add($g, $env, $value === 'database' ? self::FAIL : self::OK, $value, "Isi {$env}=file (tabel untuk driver database tidak ada)");
         }
@@ -119,13 +115,13 @@ final class SystemHealth
                 $times[] = (hrtime(true) - $start) / 1e6;
             }
         } catch (Throwable $error) {
-            $this->add($g, 'Koneksi', self::FAIL, 'gagal terhubung ('.class_basename($error).')', 'Periksa DB_URL (session pooler, sslmode=require) dan status project di Supabase Dashboard');
+            $this->add($g, 'Koneksi', self::FAIL, 'gagal terhubung ('.class_basename($error).')', 'Periksa DB_URL di .env dan status PostgreSQL: sudo systemctl status postgresql');
 
             return false;
         }
         sort($times);
         $ms = (int) round($times[1]);
-        $this->add($g, 'Koneksi', $ms > 150 ? self::WARN : self::OK, "terhubung, {$ms} ms per query", 'Database jauh dari server: pakai project Supabase di region yang sama dengan VPS (Singapura)');
+        $this->add($g, 'Koneksi', $ms > 50 ? self::WARN : self::OK, "terhubung, {$ms} ms per query", 'Database lambat padahal satu server: cek beban CPU/RAM (htop) dan log PostgreSQL');
 
         return true;
     }
@@ -147,47 +143,17 @@ final class SystemHealth
         $pending = array_values(array_diff($files, $ran));
         $this->add($g, 'Migration', $pending === [] ? self::OK : self::WARN, $pending === [] ? 'semua sudah dijalankan ('.count($files).')' : count($pending).' belum dijalankan: '.implode(', ', $pending), 'Baca isi migration, lalu php artisan migrate --force');
 
-        $noRls = DB::select("select tablename from pg_tables where schemaname = 'public' and not rowsecurity order by 1");
-        $this->add($g, 'RLS', $noRls === [] ? self::OK : self::FAIL, $noRls === [] ? 'aktif di semua tabel' : 'tanpa RLS: '.implode(', ', array_column(array_map(fn ($r) => (array) $r, $noRls), 'tablename')), 'Tabel tanpa RLS bisa dibaca lewat REST Supabase: alter table public.<nama> enable row level security');
-        $policies = (int) DB::scalar("select count(*) from pg_policies where schemaname = 'public'");
-        $this->add($g, 'Policy RLS', $policies === 0 ? self::OK : self::WARN, $policies === 0 ? 'tidak ada (data hanya lewat server)' : "{$policies} policy di schema public", 'Aplikasi tidak memakai policy; periksa siapa yang menambahkannya');
-        $realtime = (bool) DB::scalar("select to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null");
-        $this->add($g, 'Realtime', $realtime ? self::OK : self::FAIL, $realtime ? 'realtime.send tersedia' : 'realtime.send tidak ada', 'Pesanan gagal disimpan tanpa fungsi ini; periksa Realtime di Supabase Dashboard');
-        $mb = (int) DB::scalar('select pg_database_size(current_database())') / 1048576;
-        $this->add($g, 'Ukuran database', $mb > 400 ? self::WARN : self::OK, sprintf('%d MB', $mb), 'Paket Free Supabase dibatasi 500 MB: upgrade paket sebelum penuh');
+        $signal = (bool) DB::scalar("select to_regprocedure('public.signal_topic(text)') is not null");
+        $this->add($g, 'Sinyal realtime', $signal ? self::OK : self::FAIL, $signal ? 'signal_topic tersedia' : 'signal_topic tidak ada', 'Pesanan gagal disimpan tanpa fungsi ini: php artisan migrate --force');
+        $mb = (int) (DB::scalar('select pg_database_size(current_database())') / 1048576);
+        $this->add($g, 'Ukuran database', self::OK, sprintf('%d MB', $mb));
     }
 
-    private function cron(): void
+    /** Dulu job pg_cron; kini scheduler Laravel. Diukur dari hasilnya: order lewat batas waktu yang masih menunggu. */
+    private function expiry(): void
     {
-        $g = 'Database';
-        if (! DB::scalar("select to_regclass('cron.job') is not null")) {
-            $this->add($g, 'Job pg_cron', self::FAIL, 'extension pg_cron belum aktif', 'Aktifkan di Supabase Dashboard → Database → Extensions, lalu php artisan migrate --force');
-
-            return;
-        }
-        $rows = DB::select("select j.jobname, j.active,
-                count(d.runid) filter (where d.status = 'succeeded') as ok,
-                count(d.runid) filter (where d.status = 'failed') as failed
-            from cron.job j
-            left join cron.job_run_details d on d.jobid = j.jobid and d.start_time > now() - interval '15 minutes'
-            where j.jobname in ('sudaya-expire-pending-orders', 'sudaya-prune-rate-limits')
-            group by j.jobname, j.active order by j.jobname");
-        $jobs = [];
-        foreach ($rows as $row) {
-            $jobs[$row->jobname] = $row;
-        }
-        foreach (['sudaya-expire-pending-orders' => 'Kedaluwarsa pesanan (tiap menit)', 'sudaya-prune-rate-limits' => 'Bersihkan batas percobaan (tiap 10 menit)'] as $name => $label) {
-            $job = $jobs[$name] ?? null;
-            if ($job === null || ! $job->active) {
-                $this->add($g, $label, self::FAIL, $job === null ? 'job tidak ada' : 'job nonaktif', 'Pesanan belum dibayar tidak akan kedaluwarsa; jalankan ulang schema dasar atau aktifkan job di cron.job');
-            } elseif ((int) $job->failed > 0) {
-                $this->add($g, $label, self::FAIL, "{$job->failed} kali gagal dalam 15 menit", 'Lihat cron.job_run_details di SQL editor Supabase');
-            } elseif ((int) $job->ok === 0) {
-                $this->add($g, $label, $name === 'sudaya-expire-pending-orders' ? self::WARN : self::OK, 'belum ada jalan dalam 15 menit terakhir', 'Tunggu beberapa menit lalu cek lagi');
-            } else {
-                $this->add($g, $label, self::OK, "{$job->ok} kali sukses dalam 15 menit");
-            }
-        }
+        $stale = (int) DB::scalar("select count(*) from orders where payment_status = 'pending' and expires_at < now() - interval '5 minutes'");
+        $this->add('Database', 'Kedaluwarsa pesanan', $stale === 0 ? self::OK : self::FAIL, $stale === 0 ? 'berjalan (tidak ada pesanan tertunda lewat batas waktu)' : "{$stale} pesanan lewat batas waktu belum dibatalkan", 'Scheduler Laravel tidak berjalan: cek /etc/cron.d/sudaya dan baris "Cron Laravel"');
     }
 
     private function data(): void
@@ -208,7 +174,7 @@ final class SystemHealth
             ->join('roles', 'roles.id', '=', 'user_roles.role_id')
             ->where('users.company_id', $companyId)->where('users.is_active', true)->where('roles.code', Rbac::SUPER_ADMIN_ROLE)
             ->distinct()->count('users.id');
-        $this->add($g, 'Super Admin', $admins > 0 ? self::OK : self::FAIL, "{$admins} akun aktif", 'Buat akun di Supabase Dashboard → Authentication, lalu php artisan sudaya:admin-bootstrap');
+        $this->add($g, 'Super Admin', $admins > 0 ? self::OK : self::FAIL, "{$admins} akun aktif", 'Jalankan sudo sudaya-artisan sudaya:admin-bootstrap');
         $outlets = DB::table('outlets')->where('company_id', $companyId)->where('is_active', true)->count();
         $this->add($g, 'Outlet aktif', $outlets > 0 ? self::OK : self::FAIL, "{$outlets} outlet", 'Aktifkan outlet di Admin → Outlet');
         $menu = DB::table('products')->where('company_id', $companyId)->whereNull('deleted_at')->where('is_active', true)->count();
@@ -219,48 +185,14 @@ final class SystemHealth
         $this->add($g, 'Menu contoh', $demo === 0 ? self::OK : self::WARN, $demo === 0 ? 'tidak ada' : "{$demo} menu contoh masih ada", 'Hapus sebelum buka: php artisan sudaya:demo-menu --remove');
     }
 
-    private function supabase(): void
+    private function files(): void
     {
-        $g = 'Supabase';
-        $url = (string) config('services.supabase.url');
-        $configured = $url !== '' && (string) config('services.supabase.publishable_key') !== '' && (string) config('services.supabase.service_role_key') !== '';
-        $this->add($g, 'Kunci API', $configured ? self::OK : self::FAIL, $configured ? 'SUPABASE_URL dan kunci terisi' : 'ada yang kosong', 'Isi SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY dari Supabase Dashboard → Settings → API');
-        if (! $configured) {
-            return;
-        }
-
-        $host = (string) parse_url($url, PHP_URL_HOST);
-        $dbUser = (string) parse_url((string) config('database.connections.pgsql.url'), PHP_URL_USER);
-        if (str_ends_with($host, '.supabase.co') && str_starts_with($dbUser, 'postgres.')) {
-            $same = strtolower(explode('.', $host)[0]) === strtolower(substr($dbUser, strlen('postgres.')));
-            $this->add($g, 'Project sama', $same ? self::OK : self::FAIL, $same ? 'DB_URL dan SUPABASE_URL dari project yang sama' : 'DB_URL dan SUPABASE_URL dari project BERBEDA', 'Salin ulang keduanya dari project yang sama (Dashboard → Connect dan Settings → API)');
-        }
-
-        try {
-            $response = Http::baseUrl($url)->acceptJson()->connectTimeout(5)->timeout(10)->get('/auth/v1/.well-known/jwks.json');
-            $keys = (array) $response->json('keys');
-            $asymmetric = array_filter($keys, fn ($key) => is_array($key) && in_array($key['kty'] ?? null, ['EC', 'RSA'], true));
-            if ($response->failed()) {
-                $this->add($g, 'Login (JWKS)', self::FAIL, 'JWKS tidak bisa diambil ('.$response->status().')', 'Periksa SUPABASE_URL');
-            } else {
-                $this->add($g, 'Login (JWKS)', $asymmetric !== [] ? self::OK : self::FAIL, $asymmetric !== [] ? count($asymmetric).' kunci tanda tangan asimetris' : 'tidak ada kunci asimetris', 'Aktifkan JWT Signing Keys (ES256) di Supabase Dashboard → Settings → JWT Keys; tanpa itu login gagal');
-            }
-        } catch (Throwable $error) {
-            $this->add($g, 'Login (JWKS)', self::FAIL, 'Supabase tidak terjangkau ('.class_basename($error).')', 'Periksa koneksi internet server dan SUPABASE_URL');
-        }
-
-        try {
-            $results = $this->buckets->sync(apply: false);
-            $bad = array_values(array_filter($results, fn (array $row) => $row['status'] !== 'ok'));
-            $public = $this->buckets->unexpectedPublic();
-            $message = $bad === [] ? 'menu-images publik, bukti stok & foto absen privat' : implode(', ', array_map(fn (array $row) => "{$row['bucket']} {$row['status']}", $bad));
-            if ($public !== []) {
-                $message .= '; bucket publik lain: '.implode(', ', $public);
-            }
-            $this->add($g, 'Storage', $bad === [] && $public === [] ? self::OK : self::FAIL, $message, 'Jalankan php artisan sudaya:storage-setup');
-        } catch (Throwable $error) {
-            $this->add($g, 'Storage', self::FAIL, 'bucket tidak bisa dibaca ('.class_basename($error).')', 'Periksa SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY');
-        }
+        $g = 'Penyimpanan';
+        $dirs = ['storage/app/public', 'storage/app/private'];
+        $unwritable = array_values(array_filter($dirs, fn (string $dir) => ! is_dir(base_path($dir)) || ! is_writable(base_path($dir))));
+        $this->add($g, 'Folder foto', $unwritable === [] ? self::OK : self::FAIL, $unwritable === [] ? 'foto menu, foto absen, dan bukti stok bisa disimpan' : 'tidak bisa ditulis: '.implode(', ', $unwritable), 'sudo -u sudaya mkdir -p /var/www/sudaya/shared/storage/app/{public,private}');
+        $linked = file_exists(public_path('storage')); // ikut symlink: link yang tujuannya hilang = gagal
+        $this->add($g, 'Link foto menu', $linked ? self::OK : self::FAIL, $linked ? 'public/storage tersedia' : 'public/storage tidak ada: foto menu tidak tampil', 'Jalankan php artisan storage:link');
     }
 
     private function operations(): void
@@ -268,7 +200,7 @@ final class SystemHealth
         $g = 'Operasional';
         $beat = @filemtime(storage_path(self::HEARTBEAT));
         $fresh = $beat !== false && time() - $beat < 15 * 60;
-        $this->add($g, 'Cron Laravel', $fresh ? self::OK : self::WARN, $fresh ? 'schedule:run berjalan' : ($beat === false ? 'belum pernah berjalan' : 'terakhir '.self::ago($beat)), 'Pasang deploy/cron.sudaya ke /etc/cron.d/sudaya (schedule:run tiap menit); tanpa itu backup harian dan hapus foto absen > 90 hari tidak berjalan');
+        $this->add($g, 'Cron Laravel', $fresh ? self::OK : self::WARN, $fresh ? 'schedule:run berjalan' : ($beat === false ? 'belum pernah berjalan' : 'terakhir '.self::ago($beat)), 'Pasang deploy/cron.sudaya ke /etc/cron.d/sudaya (schedule:run tiap menit); tanpa itu pesanan belum dibayar tidak kedaluwarsa, backup harian dan hapus foto absen > 90 hari tidak berjalan');
 
         $dir = (string) config('sudaya.backup_dir');
         if ($dir === '') {

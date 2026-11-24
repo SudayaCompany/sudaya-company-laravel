@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Services\Audit\AuditContext;
 use App\Services\Auth\AccessAdmin;
-use App\Services\Auth\AuthAdmin;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -26,14 +25,10 @@ class UserController
         ]);
     }
 
-    public function invite(Request $request, AuthAdmin $authAdmin): RedirectResponse
+    public function invite(Request $request): RedirectResponse
     {
-        $result = $this->admin->inviteStaff($request->user(), $request->all(), AuditContext::fromRequest($request), $authAdmin);
-
-        if ($result['status'] === 'linked') {
-            return $this->done('Akun sudah terdaftar di sistem login dan langsung dihubungkan. Staf bisa login dengan password akunnya.');
-        }
-        Inertia::flash('link', $this->confirmUrl($result['hashedToken'], 'invite'));
+        $result = $this->admin->inviteStaff($request->user(), $request->all(), AuditContext::fromRequest($request));
+        Inertia::flash('link', $this->confirmUrl($result['token']));
 
         return $this->done('Undangan dibuat.');
     }
@@ -52,17 +47,17 @@ class UserController
         return $this->done('Peran dicabut.');
     }
 
-    public function setActive(Request $request, AuthAdmin $authAdmin): RedirectResponse
+    public function setActive(Request $request): RedirectResponse
     {
-        $result = $this->admin->setUserActive($request->user(), $request->all(), AuditContext::fromRequest($request), $authAdmin);
+        $this->admin->setUserActive($request->user(), $request->all(), AuditContext::fromRequest($request));
 
-        return $this->done($result['warning'] ?? 'Status akun diperbarui.');
+        return $this->done('Status akun diperbarui.');
     }
 
-    public function recovery(Request $request, AuthAdmin $authAdmin): RedirectResponse
+    public function recovery(Request $request): RedirectResponse
     {
-        $hashedToken = $this->admin->createRecoveryLink($request->user(), $request->all(), AuditContext::fromRequest($request), $authAdmin);
-        Inertia::flash('link', $this->confirmUrl($hashedToken, 'recovery'));
+        $token = $this->admin->createRecoveryLink($request->user(), $request->all(), AuditContext::fromRequest($request));
+        Inertia::flash('link', $this->confirmUrl($token));
 
         return $this->done('Link reset password dibuat.');
     }
@@ -75,11 +70,10 @@ class UserController
     }
 
     /** Dari APP_URL, bukan header Host, supaya link tidak bisa diarahkan ke domain lain. */
-    private function confirmUrl(string $hashedToken, string $type): string
+    private function confirmUrl(string $token): string
     {
         return rtrim((string) config('app.url'), '/').'/auth/confirm?'.http_build_query([
-            'token_hash' => $hashedToken,
-            'type' => $type,
+            'token' => $token,
             'next' => '/auth/set-password',
         ]);
     }

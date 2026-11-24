@@ -135,11 +135,11 @@ final class OrderEngine
         return "outlet-orders:{$outletId}";
     }
 
-    /** Sinyal realtime tanpa data; dipanggil di dalam transaksi sehingga terkirim hanya bila commit. */
+    /** Sinyal realtime tanpa data; dipanggil di dalam transaksi sehingga terlihat hanya bila commit. */
     public static function notify(array $topics): void
     {
-        foreach ($topics as $topic) {
-            DB::select("select realtime.send('{}'::jsonb, 'changed', ?, false)", [$topic]);
+        foreach (array_unique(array_filter($topics)) as $topic) {
+            DB::select('select public.signal_topic(?)', [$topic]);
         }
     }
 

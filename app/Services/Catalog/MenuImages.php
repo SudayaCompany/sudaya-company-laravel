@@ -64,7 +64,10 @@ final class MenuImages
         return "{$companyId}/{$brandId}/".Str::uuid().".{$ext}";
     }
 
-    /** URL publik foto menu (bucket menu-images publik, hanya-baca bagi guest). */
+    /**
+     * URL foto menu (disk `public`, disajikan Nginx lewat /storage). Relatif agar sama-origin
+     * di domain mana pun (www atau tanpa www), sesuai CSP img-src 'self'.
+     */
     public static function url(?string $path): ?string
     {
         if ($path === null || $path === '') {
@@ -72,6 +75,6 @@ final class MenuImages
         }
         $encoded = implode('/', array_map('rawurlencode', explode('/', $path)));
 
-        return rtrim((string) config('services.supabase.url'), '/').'/storage/v1/object/public/'.self::BUCKET.'/'.$encoded;
+        return '/storage/'.self::BUCKET.'/'.$encoded;
     }
 }

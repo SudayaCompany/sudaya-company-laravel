@@ -6,10 +6,12 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Schema dasar Sudaya untuk database Supabase kosong.
+ * Schema dasar Sudaya untuk database PostgreSQL kosong.
  *
- * Isinya 10 migration Drizzle dari repo Next.js (`drizzle/0000_init.sql` …
- * `0009_cash_movements.sql`), disalin apa adanya ke `database/schema/baseline`.
+ * Asalnya 10 migration Drizzle dari repo Next.js (`drizzle/0000_init.sql` …
+ * `0009_cash_movements.sql`). Sejak 23 November 2026 bagian khusus Supabase (FK ke
+ * `auth.users`, role anon/authenticated, realtime.send, pg_cron) dibuang agar jalan di
+ * PostgreSQL biasa di VPS.
  * Sejak 12 November 2026 repo Laravel bisa memasang database baru sendiri lewat
  * `php artisan migrate`, tanpa repo Next.js.
  *
@@ -122,44 +124,17 @@ final class BaselineSchema
     }
 
     /**
-     * Prasyarat project Supabase yang belum terpenuhi (kosong = siap dipasang).
+     * Prasyarat database yang belum terpenuhi (kosong = siap dipasang).
      *
      * @return list<string>
      */
     public static function missingPrerequisites(): array
     {
-        $missing = [];
         if ((int) DB::scalar("select current_setting('server_version_num')::int") < 150000) {
-            $missing[] = 'PostgreSQL minimal versi 15 (dibutuhkan UNIQUE NULLS NOT DISTINCT).';
-        }
-        if (! DB::scalar("select to_regclass('auth.users') is not null")) {
-            $missing[] = 'Schema auth tidak ditemukan: database ini bukan project Supabase.';
-        }
-        if ((int) DB::scalar("select count(*) from pg_roles where rolname in ('anon', 'authenticated')") !== 2) {
-            $missing[] = 'Role anon/authenticated Supabase tidak ditemukan.';
-        }
-        if (! DB::scalar("select to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null")) {
-            $missing[] = 'Fungsi realtime.send tidak ditemukan: Realtime Supabase belum aktif di project ini.';
-        }
-        if (! DB::scalar("select exists (select 1 from pg_available_extensions where name = 'pg_cron')")) {
-            $missing[] = 'Extension pg_cron tidak tersedia. Aktifkan di Supabase Dashboard → Database → Extensions.';
+            return ['PostgreSQL minimal versi 15 (dibutuhkan UNIQUE NULLS NOT DISTINCT).'];
         }
 
-        return $missing;
-    }
-
-    /**
-     * Laravel membuat tabel `migrations` di schema public sebelum migration pertama berjalan.
-     * Tanpa RLS, tabel itu bisa dibaca dan diubah lewat REST Supabase dengan kunci publik,
-     * jadi dikunci lebih dulu, juga bila pemasangan schema nanti ditolak.
-     */
-    public static function protectMigrationsTable(): void
-    {
-        $table = 'public.'.config('database.migrations.table', 'migrations');
-        $rls = DB::scalar('select relrowsecurity from pg_class where oid = to_regclass(?)', [$table]);
-        if (in_array($rls, [false, 'f', 0, '0'], true)) {
-            DB::statement("alter table {$table} enable row level security");
-        }
+        return [];
     }
 
     /** Pasang seluruh schema dasar. Dipanggil dari migration, di dalam satu transaksi. */

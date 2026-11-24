@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\Facade;
 use Tests\TestCase;
 
 /**
- * Test ke Supabase dev sungguhan. Fixture dibuat sekali per kelas test dan dihapus
- * di akhir kelas. Tidak memakai RefreshDatabase: database ini berisi data asli.
+ * Test ke database PostgreSQL sungguhan (DB_URL di .env, mis. sudaya_test lokal). Fixture
+ * dibuat sekali per kelas test dan dihapus di akhir kelas. Tidak memakai RefreshDatabase:
+ * database ini bisa berisi data lain.
  */
 abstract class LiveTestCase extends TestCase
 {
@@ -23,8 +24,8 @@ abstract class LiveTestCase extends TestCase
     {
         parent::setUp();
 
-        if (config('database.default') !== 'pgsql' || ! config('services.supabase.service_role_key')) {
-            $this->markTestSkipped('Test live butuh DB_URL dan kunci Supabase di .env (jalankan dengan phpunit.live.xml).');
+        if (config('database.default') !== 'pgsql') {
+            $this->markTestSkipped('Test live butuh DB_URL PostgreSQL di .env (jalankan dengan phpunit.live.xml).');
         }
         if ($this->app->isProduction()) {
             $this->fail('Test live tidak boleh dijalankan dengan APP_ENV=production.');
@@ -48,7 +49,7 @@ abstract class LiveTestCase extends TestCase
 
     protected function tearDown(): void
     {
-        // Batas session pooler 15 klien: jangan biarkan koneksi menggantung antar test.
+        // Jangan biarkan koneksi menggantung antar test (batas max_connections PostgreSQL).
         DB::disconnect();
         parent::tearDown();
     }

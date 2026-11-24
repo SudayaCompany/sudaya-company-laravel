@@ -5,7 +5,8 @@
 #   sudo sudaya-deploy                  rilis branch utama terbaru dari GitHub
 #   sudo sudaya-deploy --ref <commit>   rilis commit/tag tertentu
 #   sudo sudaya-deploy --migrate        izinkan migration database baru (baca isinya dulu!)
-#   sudo sudaya-deploy --first          deploy pertama: pasang database baru (schema + data awal + bucket)
+#   sudo sudaya-deploy --first          deploy pertama: pasang database baru (schema + data awal)
+#   sudo sudaya-deploy --schema-only    server pengganti: pasang schema tanpa data awal, lalu sudaya:restore
 #
 # Alur: unduh kode ke folder rilis baru → composer + build aset → (migration) → optimize →
 # pindah symlink `current` (atomik) → reload PHP-FPM → cek /up dan /api/health. Bila cek gagal,
@@ -31,11 +32,13 @@ as_app() { runuser -u "$APP_USER" -- "$@"; }
 REF="$BRANCH"
 MIGRATE=0
 FIRST=0
+SEED=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="${2:?--ref butuh commit/tag}"; shift 2 ;;
     --migrate) MIGRATE=1; shift ;;
     --first) FIRST=1; MIGRATE=1; shift ;;
+    --schema-only) FIRST=1; MIGRATE=1; SEED=0; shift ;;
     -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) die "opsi tidak dikenal: $1 (lihat --help)" ;;
   esac
@@ -46,8 +49,8 @@ exec 9>/run/lock/sudaya-deploy.lock
 flock -n 9 || die "deploy lain sedang berjalan"
 
 [ -f "$APP_DIR/shared/.env" ] || die "$APP_DIR/shared/.env tidak ada"
-if grep -Eq '^(DB_URL|SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY)=$' "$APP_DIR/shared/.env"; then
-  die "DB_URL / SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY di $APP_DIR/shared/.env masih kosong"
+if grep -Eq '^DB_URL=$' "$APP_DIR/shared/.env"; then
+  die "DB_URL di $APP_DIR/shared/.env masih kosong (provision.sh mengisinya otomatis)"
 fi
 
 step "Ambil kode ($REF)"
@@ -80,17 +83,18 @@ step "Composer (tanpa paket pengembangan)"
 step "Build aset tampilan"
 (cd "$REL" && as_app npm ci --no-audit --no-fund --loglevel=error && as_app npm run build --silent && rm -rf "$REL/node_modules")
 [ -f "$REL/public/build/manifest.json" ] || die "build aset gagal (public/build/manifest.json tidak ada)"
+# Foto menu di shared/storage/app/public disajikan Nginx lewat /storage.
+(cd "$REL" && as_app php artisan storage:link >/dev/null)
 
 cd "$REL"
 step "Migration database"
 if [ "$FIRST" = 1 ]; then
   as_app php artisan migrate --force
-  as_app php artisan db:seed --force
-  as_app php artisan sudaya:storage-setup
+  if [ "$SEED" = 1 ]; then as_app php artisan db:seed --force; fi
 else
   status="$(as_app php artisan migrate:status --pending --no-ansi 2>&1 || true)"
   case "$status" in
-    *"Migration table not found"*) die "database belum dipasang. Untuk project Supabase baru: sudo sudaya-deploy --first" ;;
+    *"Migration table not found"*) die "database belum dipasang. Untuk database baru: sudo sudaya-deploy --first" ;;
   esac
   pending="$(echo "$status" | grep -E ' Pending *$' | awk '{print $1}' || true)"
   if [ -n "$pending" ]; then

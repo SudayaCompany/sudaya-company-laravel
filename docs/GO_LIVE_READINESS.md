@@ -4,6 +4,22 @@ Diperbarui 18 November 2026 (ringkasan serah terima di bawah; tabel rinci per 5 
 
 **Kesimpulan:** belum siap production. Fitur transaksi tunai inti terbukti di lingkungan development (database dan Supabase dev). Hosting, database production, HTTPS, backup/restore, monitoring, data menu asli, perangkat outlet, dan UAT belum ada. Seluruh PASS di bawah adalah *Development Verified*, bukan bukti production.
 
+## Ringkasan 23 November 2026: semua di satu VPS, tanpa Supabase
+
+Keputusan owner 23 November 2026: database, login, foto, dan realtime pindah ke VPS sendiri. Langkah deploy baru: [DEPLOY_VPS.md](DEPLOY_VPS.md). Spek: **2 vCPU, RAM 4 GB, SSD 60–80 GB**.
+
+| Butir | Status | Bukti / catatan |
+|---|---|---|
+| Schema dasar tanpa `auth.*`, `realtime.*`, pg_cron, role anon/authenticated | PASS (unit) | `BaselineSchemaTest`; migration `2026_11_23_000001_self_hosted_auth_and_signals` (email + hash password di `users`, `auth_links`, `realtime_signals`) |
+| Login password lokal, undangan/reset lewat link sekali pakai 24 jam | PASS (lokal) | 23 November, PostgreSQL 18 lokal kosong: migrate + seed + `sudaya:admin-bootstrap` jalan; Live + E2E 211/214 lalu 3 sisanya diperbaiki dan lolos ulang, kecuali upload `shell.php` (antivirus Windows menghapus file uji, sama dengan unit) |
+| Foto di disk VPS (menu publik lewat `/storage`, absen & bukti stok privat) | PASS (lokal) | `DiskStorage`; `sudaya:doctor` baris Penyimpanan |
+| Realtime: sinyal `/api/signal` dicek tiap 3 detik, cadangan muat ulang berkala | PASS (lokal) | Pesanan baru tampil ≤ ±3 detik (dulu ±0,2 detik dengan Supabase Realtime); Web Push tidak berubah |
+| Kedaluwarsa pesanan & bersih rate limit lewat scheduler Laravel (dulu pg_cron) | PASS (lokal) | `routes/console.php`; `sudaya:doctor` baris Kedaluwarsa pesanan |
+| Backup database + arsip foto, restore ke database kosong | PASS (unit) | `DatabaseBackupTest` 6/6 (pg_dump palsu + tar sungguhan). Restore sungguhan belum diuji |
+| provision.sh memasang PostgreSQL 17 + `DB_URL` otomatis, `deploy.sh --schema-only` | NOT TESTED | Belum dicoba di container/VPS Ubuntu |
+
+Sebelum go-live: ulangi uji server tiruan (provision → `--first` → backup → restore) dengan versi ini.
+
 ## Ringkasan 12 November 2026: siap dipasang begitu VPS dan domain dibeli
 
 Langkah dari server kosong sampai live: [DEPLOY_VPS.md](DEPLOY_VPS.md). Perawatan rutin oleh Super Admin: [PANDUAN_SUPERADMIN.md](PANDUAN_SUPERADMIN.md).

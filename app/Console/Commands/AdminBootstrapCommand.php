@@ -6,34 +6,39 @@ use App\Services\Auth\AdminBootstrap;
 use App\Services\Auth\BootstrapRefused;
 use App\Services\Seed\InitialData;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 /**
- * Menyiapkan Super Admin pertama dari akun Supabase Auth yang sudah ada. Password
- * tidak ditangani di sini: buat akunnya di Supabase Dashboard lebih dulu.
+ * Menyiapkan Super Admin pertama. Password diketik tersembunyi (tidak masuk riwayat shell),
+ * atau lewat env SUDAYA_ADMIN_PASSWORD untuk skrip.
  */
 class AdminBootstrapCommand extends Command
 {
-    protected $signature = 'sudaya:admin-bootstrap {--email= : Email akun Supabase Auth} {--name= : Nama lengkap}';
+    private const MIN_PASSWORD = 12;
 
-    protected $description = 'Menjadikan akun Supabase Auth sebagai Super Admin pertama';
+    protected $signature = 'sudaya:admin-bootstrap {--email= : Email Super Admin} {--name= : Nama lengkap}';
+
+    protected $description = 'Membuat Super Admin pertama (email + password)';
 
     public function handle(AdminBootstrap $bootstrap): int
     {
-        $email = strtolower(trim((string) ($this->option('email') ?: $this->ask('Email akun Supabase Auth'))));
+        $email = strtolower(trim((string) ($this->option('email') ?: $this->ask('Email Super Admin'))));
         $name = trim((string) ($this->option('name') ?: $this->ask('Nama lengkap')));
-        $companyCode = InitialData::TARGET['company']['code'];
+        $password = (string) (getenv('SUDAYA_ADMIN_PASSWORD') ?: $this->secret('Password (minimal '.self::MIN_PASSWORD.' karakter)'));
 
-        $authUserId = DB::table('auth.users')->whereRaw('lower(email) = ?', [$email])->value('id');
-        if ($authUserId === null) {
-            $this->error('Akun tidak ditemukan. Buat dulu di Supabase Dashboard, Authentication, Add user.');
+        $validator = Validator::make(compact('email', 'name', 'password'), [
+            'email' => ['required', 'email:rfc'],
+            'name' => ['required', 'string', 'min:2', 'max:100'],
+            'password' => ['required', 'string', 'min:'.self::MIN_PASSWORD, 'max:128'],
+        ]);
+        if ($validator->fails()) {
+            $this->error(implode(' ', $validator->errors()->all()));
 
             return self::FAILURE;
         }
 
         try {
-            $bootstrap->assertAllowed($companyCode, $authUserId);
-            $result = $bootstrap->run($companyCode, $authUserId, $name);
+            $result = $bootstrap->run(InitialData::TARGET['company']['code'], $email, $name, $password);
         } catch (BootstrapRefused $error) {
             $this->error($error->getMessage());
 
@@ -41,7 +46,7 @@ class AdminBootstrapCommand extends Command
         }
 
         $this->info($result['status'] === 'created'
-            ? "Super Admin {$result['companyName']} dibuat."
+            ? "Super Admin {$result['companyName']} dibuat. Login di /login dengan {$email}."
             : 'Akun ini sudah menjadi Super Admin.');
 
         return self::SUCCESS;

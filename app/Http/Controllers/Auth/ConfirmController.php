@@ -3,41 +3,32 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Services\Auth\AccessLoader;
-use App\Services\Auth\InvalidTokenException;
-use App\Services\Auth\SupabaseAuth;
-use App\Services\Auth\SupabaseAuthException;
-use App\Services\Auth\SupabaseSession;
+use App\Services\Auth\AuthLinks;
 use App\Support\Access\RouteAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
-/** Menukar token dari link undangan atau reset password menjadi session. */
+/** Menukar token dari link undangan atau reset password menjadi sesi login. */
 class ConfirmController
 {
-    private const TYPES = ['invite', 'recovery', 'email'];
-
     private const FAILED = '/login?error=link';
 
-    public function __invoke(Request $request, SupabaseAuth $auth, SupabaseSession $session, AccessLoader $access): RedirectResponse
+    public function __invoke(Request $request, AuthLinks $links, AccessLoader $access): RedirectResponse
     {
-        $tokenHash = $request->query('token_hash');
-        $type = $request->query('type');
-        if (! is_string($tokenHash) || $tokenHash === '' || ! in_array($type, self::TYPES, true)) {
+        $token = $request->query('token');
+        if (! is_string($token) || $token === '' || strlen($token) > 128) {
             return redirect(self::FAILED);
         }
 
-        try {
-            ['tokens' => $tokens, 'userId' => $userId] = $auth->verifyOtp($type, $tokenHash);
-            $user = $access->currentUser($userId);
-            if ($user === null) {
-                $auth->signOut($tokens->accessToken);
-
-                return redirect(self::FAILED);
-            }
-            $session->start($request, $user, $tokens);
-        } catch (SupabaseAuthException|InvalidTokenException) {
+        $userId = $links->consume($token);
+        $user = $userId === null ? null : $access->currentUser($userId);
+        if ($user === null || ! $user->isStaffActive()) {
             return redirect(self::FAILED);
         }
+
+        Auth::login($user);
+        $request->session()->regenerate();
 
         return redirect($this->destination($request->query('next')));
     }

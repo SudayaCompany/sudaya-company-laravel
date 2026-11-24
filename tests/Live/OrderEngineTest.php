@@ -9,6 +9,7 @@ use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
 use App\Services\Orders\GuestTokens;
 use App\Services\Orders\OrderEngine;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -372,7 +373,7 @@ class OrderEngineTest extends LiveTestCase
         $this->assertSame(1, DB::table('orders')->where('idempotency_key', $input['idempotencyKey'])->count());
     }
 
-    // --- kedaluwarsa (pg_cron public.expire_pending_orders yang sudah ada) ---------------
+    // --- kedaluwarsa (public.expire_pending_orders, dijadwalkan scheduler Laravel) ---------------
 
     public function test_order_belum_dibayar_kedaluwarsa_lewat_fungsi_db(): void
     {
@@ -383,7 +384,7 @@ class OrderEngineTest extends LiveTestCase
         $this->assertSame(0, (int) DB::selectOne('select public.expire_pending_orders(1, ?) as n', [$notYet['orderId']])->n);
 
         DB::table('orders')->where('id', $created['orderId'])->update(['expires_at' => DB::raw("now() - interval '1 minute'")]);
-        // Fungsi yang sama dengan job pg_cron, dibatasi ke order ini (tidak menyentuh data lain).
+        // Fungsi yang sama dengan job scheduler, dibatasi ke order ini (tidak menyentuh data lain).
         DB::selectOne('select public.expire_pending_orders(1, ?) as n', [$created['orderId']]);
 
         $row = $this->orderRow($created['orderId']);
@@ -398,11 +399,13 @@ class OrderEngineTest extends LiveTestCase
         $this->assertSame('cancelled', $this->orderRow($created['orderId'])->status);
     }
 
-    public function test_job_expiry_tunggal_dari_pg_cron(): void
+    public function test_job_expiry_tunggal_di_scheduler_laravel(): void
     {
-        $jobs = DB::table('cron.job')->where('command', 'like', '%expire_pending_orders%')->get(['jobname', 'schedule', 'active']);
-        $this->assertCount(1, $jobs, 'harus tepat satu job expiry');
-        $this->assertSame(['sudaya-expire-pending-orders', '* * * * *', true], [$jobs[0]->jobname, $jobs[0]->schedule, (bool) $jobs[0]->active]);
+        Artisan::call('schedule:list');
+        // Kolom cron diratakan dengan spasi tambahan dan bisa berisi kode warna ANSI.
+        $lines = array_values(array_filter(explode("\n", preg_replace('/\e\[[\d;]*m/', '', Artisan::output())), fn (string $line) => str_contains($line, 'sudaya-expire-pending-orders')));
+        $this->assertCount(1, $lines, 'harus tepat satu job expiry');
+        $this->assertStringStartsWith('* * * * * ', preg_replace('/ +/', ' ', trim($lines[0])));
     }
 
     // --- akses staf & guest -------------------------------------------------------------
@@ -456,17 +459,15 @@ class OrderEngineTest extends LiveTestCase
     public function test_realtime_sinyal_order_baru_di_topik_outlet_tanpa_data(): void
     {
         $f = static::$fixture;
-        $before = DB::selectOne("select coalesce(max(inserted_at), '-infinity') as at from realtime.messages where topic = ?", [OrderEngine::outletTopic($f['A']['outletId'])])->at;
+        $topic = OrderEngine::outletTopic($f['A']['outletId']);
+        $version = fn () => (int) DB::table('realtime_signals')->where('topic', $topic)->value('version');
+        $before = $version();
         $this->guest($this->checkout());
-        $messages = DB::table('realtime.messages')
-            ->where('topic', OrderEngine::outletTopic($f['A']['outletId']))
-            ->where('inserted_at', '>', $before)
-            ->get(['event', 'payload', 'private']);
 
-        $this->assertGreaterThanOrEqual(1, $messages->count());
-        $this->assertSame('changed', $messages[0]->event);
-        // realtime.send hanya menambahkan id pesan; tidak ada data order di payload.
-        $this->assertSame(['id'], array_keys(json_decode($messages[0]->payload, true)));
-        $this->assertFalse((bool) $messages[0]->private);
+        $this->assertGreaterThan($before, $version());
+        // Endpoint sinyal hanya mengembalikan nomor versi; tidak ada data order.
+        $response = $this->getJson('/api/signal?topic='.urlencode($topic))->assertOk();
+        $this->assertSame(['version' => $version()], $response->json());
+        $this->getJson('/api/signal?topic=outlet-orders:bukan-uuid')->assertStatus(422);
     }
 }

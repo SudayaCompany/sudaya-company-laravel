@@ -490,8 +490,8 @@ class PaymentFlowTest extends LiveTestCase
             $this->flow()->updateStatus($this->actor('cashierA'), ['orderId' => $guest['orderId'], 'from' => $from, 'to' => $to], $this->audit());
             $this->assertSame($to, $view()['status']);
         }
-        // Sinyal realtime dikirim ke topik guest (tanpa data) saat status berubah.
-        $this->assertGreaterThanOrEqual(4, DB::table('realtime.messages')->where('topic', $view()['topic'])->count());
+        // Sinyal realtime (versi naik, tanpa data) dikirim ke topik guest: bayar + 3 perubahan status.
+        $this->assertGreaterThanOrEqual(4, (int) DB::table('realtime_signals')->where('topic', $view()['topic'])->value('version'));
     }
 
     // --- Pembatalan, approval, refund -------------------------------------------------------

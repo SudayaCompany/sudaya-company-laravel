@@ -21,4 +21,4 @@ CREATE TRIGGER "audit_logs_immutable"
 CREATE TRIGGER "audit_logs_no_truncate"
   BEFORE TRUNCATE ON "public"."audit_logs"
   FOR EACH STATEMENT EXECUTE FUNCTION public.audit_logs_immutable();--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.audit_logs_immutable() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.audit_logs_immutable() FROM PUBLIC;

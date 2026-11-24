@@ -162,7 +162,7 @@ class DeskOrderTest extends LiveTestCase
         $this->assertSame($before - 2, $this->stock(), 'stok dipotong saat masuk antrean');
         $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'order.queued', $order['orderId']));
 
-        // Tidak pernah kedaluwarsa otomatis (fungsi pg_cron yang sama).
+        // Tidak pernah kedaluwarsa otomatis (fungsi kedaluwarsa yang sama).
         $this->assertSame(0, (int) DB::selectOne('select public.expire_pending_orders(200, ?::uuid) as n', [$order['orderId']])->n);
 
         $board = app(OrderEngine::class)->kdsBoard($this->actor('cashierA'), ['id' => static::$fixture['A']['outletId']]);

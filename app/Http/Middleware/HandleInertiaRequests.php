@@ -27,12 +27,6 @@ class HandleInertiaRequests extends Middleware
             'auth' => fn () => $this->auth($request),
             // Kunci publik Web Push hanya untuk yang memproses pesanan (notifikasi saat aplikasi tertutup).
             'push' => fn () => $this->push($request),
-            // Kunci publishable memang publik (dipakai browser untuk Realtime). Sinyal realtime
-            // tidak berisi data; data selalu dimuat ulang lewat server yang memeriksa izin.
-            'realtime' => fn () => config('services.supabase.url') && config('services.supabase.publishable_key') ? [
-                'url' => rtrim((string) config('services.supabase.url'), '/'),
-                'key' => (string) config('services.supabase.publishable_key'),
-            ] : null,
         ];
     }
 
@@ -48,7 +42,7 @@ class HandleInertiaRequests extends Middleware
         return $key === null ? null : ['publicKey' => $key];
     }
 
-    /** Token Supabase tidak pernah ikut ke sini. */
+    /** Hash password tidak pernah ikut ke sini. */
     private function auth(Request $request): ?array
     {
         $user = $request->user();

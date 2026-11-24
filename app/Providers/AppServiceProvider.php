@@ -3,17 +3,15 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\Attendance\AttendancePhotos;
 use App\Services\Attendance\AttendancePhotoStorage;
-use App\Services\Attendance\SupabaseAttendancePhotoStorage;
-use App\Services\Auth\AuthAdmin;
 use App\Services\Auth\StaffUserProvider;
-use App\Services\Auth\SupabaseAuthAdmin;
+use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\MenuImageStorage;
-use App\Services\Catalog\SupabaseMenuImageStorage;
 use App\Services\Inventory\EvidenceStorage;
-use App\Services\Inventory\SupabaseEvidenceStorage;
 use App\Services\Push\PushTransport;
 use App\Services\Push\WebPushTransport;
+use App\Services\Storage\DiskStorage;
 use App\Support\Access\AccessScope;
 use App\Support\Access\Rbac;
 use Illuminate\Support\Facades\Auth;
@@ -24,12 +22,15 @@ use Illuminate\Support\ServiceProvider;
 class AppServiceProvider extends ServiceProvider
 {
     public array $bindings = [
-        AuthAdmin::class => SupabaseAuthAdmin::class,
-        MenuImageStorage::class => SupabaseMenuImageStorage::class,
-        AttendancePhotoStorage::class => SupabaseAttendancePhotoStorage::class,
-        EvidenceStorage::class => SupabaseEvidenceStorage::class,
         PushTransport::class => WebPushTransport::class,
     ];
+
+    public function register(): void
+    {
+        $this->app->bind(MenuImageStorage::class, fn () => new DiskStorage('public', MenuImages::BUCKET));
+        $this->app->bind(AttendancePhotoStorage::class, fn () => new DiskStorage('local', AttendancePhotos::BUCKET));
+        $this->app->bind(EvidenceStorage::class, fn () => new DiskStorage('local', EvidenceStorage::FOLDER));
+    }
 
     public function boot(): void
     {
