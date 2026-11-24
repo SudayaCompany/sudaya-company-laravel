@@ -36,6 +36,7 @@ const ACTION_LABELS: Record<string, string> = {
   "user.invited": "Staf diundang",
   "user.linked": "Akun staf ditautkan",
   "user.status_changed": "Status akun staf diubah",
+  "user.deleted": "Akun staf dihapus",
   "user.recovery_link_created": "Tautan pemulihan dibuat",
   "rbac.role_assigned": "Peran diberikan",
   "rbac.role_revoked": "Peran dicabut",

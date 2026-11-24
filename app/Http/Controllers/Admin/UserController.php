@@ -54,6 +54,13 @@ class UserController
         return $this->done('Status akun diperbarui.');
     }
 
+    public function destroy(Request $request): RedirectResponse
+    {
+        $this->admin->deleteUser($request->user(), $request->all(), AuditContext::fromRequest($request));
+
+        return $this->done('Akun dihapus.');
+    }
+
     public function recovery(Request $request): RedirectResponse
     {
         $token = $this->admin->createRecoveryLink($request->user(), $request->all(), AuditContext::fromRequest($request));

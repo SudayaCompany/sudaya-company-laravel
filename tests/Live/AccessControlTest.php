@@ -275,6 +275,31 @@ class AccessControlTest extends LiveTestCase
         ], $this->audit()));
     }
 
+    public function test_hapus_akun_hanya_bila_belum_pernah_dipakai(): void
+    {
+        $A = static::$fixture['A'];
+        $invited = $this->admin()->inviteStaff($this->actor('superA'), [
+            'email' => $this->ctx()->newEmail(), 'fullName' => 'Salah Buat', 'roleId' => $A['roles']['barista'], 'outletId' => $A['outletId'],
+        ], $this->audit());
+        $row = collect($this->admin()->listCompanyUsers($this->actor('superA')))->firstWhere('id', $invited['userId']);
+        $this->assertTrue($row['deletable']);
+
+        // Barista tidak boleh menghapus akun.
+        $this->expectAccess('forbidden', fn () => $this->admin()->deleteUser($this->actor('baristaA'), ['userId' => $invited['userId']], $this->audit()));
+
+        $this->admin()->deleteUser($this->actor('superA'), ['userId' => $invited['userId']], $this->audit());
+        $this->assertFalse(DB::table('users')->where('id', $invited['userId'])->exists());
+        $this->assertFalse(DB::table('auth_links')->where('user_id', $invited['userId'])->exists(), 'link undangan ikut terhapus');
+        $this->assertTrue(DB::table('audit_logs')->where('action', 'user.deleted')->where('entity_id', $invited['userId'])->exists());
+
+        // Akun yang pernah jadi pelaku (mis. sudah login) hanya bisa dinonaktifkan.
+        app(AuditLogger::class)->record([
+            'company_id' => $A['id'], 'actor_id' => $this->id('cashierA'), 'action' => 'auth.login', 'entity_type' => 'user', 'entity_id' => $this->id('cashierA'),
+        ], $this->audit());
+        $this->expectAccess('conflict', fn () => $this->admin()->deleteUser($this->actor('superA'), ['userId' => $this->id('cashierA')], $this->audit()));
+        $this->assertTrue(DB::table('users')->where('id', $this->id('cashierA'))->exists());
+    }
+
     public function test_link_sekali_pakai_kedaluwarsa_dan_link_baru_membatalkan_yang_lama(): void
     {
         $links = app(AuthLinks::class);

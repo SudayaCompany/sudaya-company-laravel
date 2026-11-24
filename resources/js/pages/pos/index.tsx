@@ -572,7 +572,7 @@ function PosCart({
               <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Nama pelanggan" aria-label="Nama pelanggan" maxLength={60} />
               {type === "dine_in" ? (
                 <>
-                  <Input value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} placeholder="No. meja" aria-label="Nomor meja" maxLength={10} />
+                  <Input value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} placeholder="No. meja" aria-label="Nomor meja" maxLength={30} />
                   <Input value={locationNote} onChange={(e) => setLocationNote(e.target.value)} placeholder="Lokasi/keterangan" aria-label="Lokasi atau keterangan" maxLength={100} />
                 </>
               ) : null}

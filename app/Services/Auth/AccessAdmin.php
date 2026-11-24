@@ -12,6 +12,7 @@ use App\Services\Audit\AuditContext;
 use App\Services\Audit\AuditLogger;
 use App\Support\Access\AccessScope;
 use App\Support\Access\Rbac;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -38,7 +39,10 @@ final class AccessAdmin
         $rows = DB::table('users')
             ->where('users.company_id', $actor->company_id)
             ->orderBy('users.full_name')
-            ->get(['users.id', 'users.full_name', 'users.is_active', 'users.email']);
+            ->select(['users.id', 'users.full_name', 'users.is_active', 'users.email'])
+            // Belum pernah menjadi pelaku apa pun (login juga tercatat) = boleh dihapus.
+            ->selectRaw('not exists (select 1 from audit_logs a where a.actor_id = users.id) as deletable')
+            ->get();
 
         $grants = DB::table('user_roles')
             ->join('users', 'users.id', '=', 'user_roles.user_id')
@@ -63,6 +67,7 @@ final class AccessAdmin
             'fullName' => $row->full_name,
             'email' => $row->email,
             'isActive' => (bool) $row->is_active,
+            'deletable' => (bool) $row->deletable,
             'grants' => ($grants[$row->id] ?? collect())->map(fn ($grant) => [
                 'userRoleId' => $grant->user_role_id,
                 'roleId' => $grant->role_id,
@@ -262,6 +267,45 @@ final class AccessAdmin
                 'before' => ['isActive' => $target->is_active],
                 'after' => ['isActive' => $isActive],
                 'reason' => $input['reason'] ?? null,
+            ], $context);
+        });
+    }
+
+    /**
+     * Menghapus akun yang belum pernah dipakai (mis. salah buat atau undangan dobel). Akun yang
+     * pernah dipakai tercatat sebagai pelaku di riwayat, jadi hanya bisa dinonaktifkan.
+     */
+    public function deleteUser(User $actor, array $raw, AuditContext $context): void
+    {
+        $input = $this->parse($raw, ['userId' => self::UUID_RULE]);
+        $scope = AccessScope::company();
+        $this->assertPermission($actor, 'user.manage', $scope);
+        $this->assertNotSelf($actor, $input['userId']);
+
+        DB::transaction(function () use ($actor, $input, $scope, $context) {
+            $target = $this->loadTargetUser($actor, $input['userId']);
+            $this->authorize($actor, 'dominate', [$target, $scope]);
+            $used = fn () => new AccessException('conflict', 'Akun ini sudah pernah dipakai, jadi tidak bisa dihapus agar riwayatnya tetap utuh. Nonaktifkan saja.');
+            if (DB::table('audit_logs')->where('actor_id', $target->id)->exists()) {
+                throw $used();
+            }
+
+            try {
+                // Savepoint: bila masih dirujuk data lain (foreign key), transaksi luar tetap bisa dipakai.
+                DB::transaction(fn () => DB::table('users')->where('id', $target->id)->delete());
+            } catch (QueryException $error) {
+                if ($error->getCode() === '23503') {
+                    throw $used();
+                }
+                throw $error;
+            }
+            $this->audit->record([
+                'company_id' => $actor->company_id,
+                'actor_id' => $actor->id,
+                'action' => 'user.deleted',
+                'entity_type' => 'user',
+                'entity_id' => $target->id,
+                'before' => ['email' => $target->email, 'fullName' => $target->full_name],
             ], $context);
         });
     }

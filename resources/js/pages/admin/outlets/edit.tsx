@@ -159,9 +159,9 @@ function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
           <Input
             value={numbers}
             onChange={(e) => setNumbers(e.target.value.toUpperCase())}
-            placeholder="Nomor meja, pisahkan dengan koma: T01, T02, T03"
-            aria-label="Nomor meja baru"
-            className="font-mono uppercase"
+            placeholder="Nama meja, pisahkan dengan koma: T01, T02, Ruang Rapat"
+            aria-label="Nama meja baru"
+            className="uppercase"
           />
           <Button type="submit" disabled={pending || numbers.trim() === ""}>
             {pending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Tambah meja
@@ -191,7 +191,7 @@ function TableRow({ table, outletCode }: { table: Table; outletCode: string }) {
   const setActive = (isActive: boolean) => router.patch(`/admin/outlet-tables/${table.id}`, { isActive }, options);
   return (
     <li className={cn("flex items-center justify-between gap-2 rounded-lg border p-2", !table.isActive && "bg-muted/50 text-muted-foreground")}>
-      <a href={`/order?outlet=${outletCode}&table=${table.number}`} target="_blank" rel="noopener" className="font-mono font-medium hover:underline">
+      <a href={`/order?outlet=${encodeURIComponent(outletCode)}&table=${encodeURIComponent(table.number)}`} target="_blank" rel="noopener" className="font-mono font-medium hover:underline">
         {table.number}
       </a>
       {/* Menonaktifkan meja langsung menolak pesanan dari QR meja itu, jadi dikonfirmasi; mengaktifkan tidak. */}

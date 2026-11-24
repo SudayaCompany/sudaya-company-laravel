@@ -85,7 +85,7 @@ class OrdersTest extends TestCase
             'tanpa idempotency key' => [['idempotencyKey' => 'abc'], 'Permintaan tidak valid. Muat ulang halaman.'],
             'tipe tidak dikenal' => [['type' => 'drive_thru'], 'Pilih tipe pesanan.'],
             'HP tidak valid' => [['customerPhone' => '12345'], 'Nomor HP tidak valid (contoh 0812xxxxxxx).'],
-            'meja dengan simbol' => [['tableNumber' => 'T 03'], "Nomor meja hanya huruf, angka, dan '-'."],
+            'meja dengan simbol' => [['tableNumber' => 'T#03'], "Nomor meja hanya huruf, angka, spasi, dan '-'."],
             'metode bayar asing' => [['paymentMethod' => 'free'], 'Pilih metode pembayaran.'],
             'keranjang kosong' => [['lines' => []], 'Keranjang masih kosong.'],
             'lebih dari 50 baris' => [['lines' => array_fill(0, 51, $line)], 'Maksimal 50 item per pesanan.'],

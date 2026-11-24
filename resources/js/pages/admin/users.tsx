@@ -1,5 +1,5 @@
 import { Head, usePage } from "@inertiajs/react";
-import { CopyIcon, KeyRoundIcon, Loader2Icon, PlusIcon, SearchIcon, UserPlusIcon, XIcon } from "lucide-react";
+import { CopyIcon, KeyRoundIcon, Loader2Icon, PlusIcon, SearchIcon, Trash2Icon, UserPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -18,7 +18,7 @@ import { scopeLabel } from "@/lib/format";
 import type { Option, SharedProps } from "@/types";
 
 type Grant = { userRoleId: string; roleId: string; roleName: string; outletId: string | null };
-type UserRow = { id: string; fullName: string; email: string | null; isActive: boolean; grants: Grant[] };
+type UserRow = { id: string; fullName: string; email: string | null; isActive: boolean; deletable: boolean; grants: Grant[] };
 type Props = {
   users: UserRow[];
   roles: { id: string; name: string }[];
@@ -132,6 +132,7 @@ export default function Users({ users, roles, outlets }: Props) {
                             />
                           ) : null}
                           <StatusToggle userId={user.id} userName={user.fullName} isActive={user.isActive} />
+                          {user.deletable ? <DeleteUser userId={user.id} userName={user.fullName} /> : null}
                         </div>
                       )}
                     </TableCell>
@@ -340,6 +341,25 @@ function StatusToggle({ userId, userName, isActive }: { userId: string; userName
       {pending ? <Loader2Icon className="animate-spin" /> : null}
       Aktifkan
     </Button>
+  );
+}
+
+/** Hanya untuk akun yang belum pernah dipakai; akun lain cukup dinonaktifkan agar riwayatnya utuh. */
+function DeleteUser({ userId, userName }: { userId: string; userName: string }) {
+  const { pending, post } = usePost();
+  return (
+    <ConfirmAction
+      trigger={
+        <Button size="sm" variant="ghost" className="text-destructive-strong" disabled={pending}>
+          {pending ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
+          Hapus
+        </Button>
+      }
+      title="Hapus akun?"
+      description={`Akun ${userName} belum pernah dipakai, jadi bisa dihapus permanen. Link undangan yang sudah dikirim ikut tidak berlaku.`}
+      confirmLabel="Hapus akun"
+      onConfirm={() => post("/admin/users/delete", { userId })}
+    />
   );
 }
 

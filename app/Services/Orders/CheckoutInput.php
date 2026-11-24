@@ -4,6 +4,7 @@ namespace App\Services\Orders;
 
 use App\Exceptions\AccessException;
 use App\Services\Catalog\CatalogInput;
+use App\Services\Outlets\OutletInput;
 use App\Support\Catalog\Pricing;
 
 /**
@@ -55,11 +56,11 @@ final class CheckoutInput
                 self::fail('Nomor HP tidak valid (contoh 0812xxxxxxx).');
             }
         }
-        $tableNumber = self::optionalText($raw['tableNumber'] ?? null, 10, 'Nomor meja');
-        if ($tableNumber !== null && preg_match('/^[A-Za-z0-9-]*$/', $tableNumber) !== 1) {
-            self::fail("Nomor meja hanya huruf, angka, dan '-'.");
+        $tableNumber = self::optionalText($raw['tableNumber'] ?? null, 30, 'Nomor meja');
+        $tableNumber = $tableNumber === null ? null : OutletInput::tableName($tableNumber);
+        if ($tableNumber !== null && preg_match(OutletInput::TABLE_PATTERN, $tableNumber) !== 1) {
+            self::fail("Nomor meja hanya huruf, angka, spasi, dan '-'.");
         }
-        $tableNumber = $tableNumber === null ? null : strtoupper($tableNumber);
         $locationNote = self::optionalText($raw['locationNote'] ?? null, 100, 'Lokasi/keterangan');
         $deliveryAddress = self::optionalText($raw['deliveryAddress'] ?? null, 300, 'Alamat');
         $notes = self::optionalText($raw['notes'] ?? null, 300, 'Catatan pesanan');

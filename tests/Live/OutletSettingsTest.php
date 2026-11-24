@@ -152,7 +152,7 @@ class OutletSettingsTest extends LiveTestCase
     public function test_daftar_meja_tanpa_duplikat_dan_status(): void
     {
         $A = static::$fixture['A'];
-        $first = $this->settings()->addTables($this->actor('adminA'), $this->outletId(), 'm1, m2 M3', $this->audit());
+        $first = $this->settings()->addTables($this->actor('adminA'), $this->outletId(), "m1, m2\nM3", $this->audit());
         $this->assertSame(['created' => ['M1', 'M2', 'M3'], 'existing' => []], $first);
         $again = $this->settings()->addTables($this->actor('adminA'), $this->outletId(), 'M2, M4', $this->audit());
         $this->assertSame(['created' => ['M4'], 'existing' => ['M2']], $again);

@@ -188,6 +188,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::post('/users/assign-role', [UserController::class, 'assignRole']);
             Route::post('/users/revoke-role', [UserController::class, 'revokeRole']);
             Route::post('/users/set-active', [UserController::class, 'setActive']);
+            Route::post('/users/delete', [UserController::class, 'destroy']);
             Route::post('/users/recovery', [UserController::class, 'recovery']);
 
             Route::get('/roles', [RoleController::class, 'index']);

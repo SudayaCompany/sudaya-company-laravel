@@ -738,7 +738,7 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
                 defaultValue={cart.table ?? ""}
                 // QR meja: nomor meja dari QR yang sudah divalidasi, tidak diketik ulang.
                 readOnly={cart.channel === "qr_table"}
-                maxLength={10}
+                maxLength={30}
                 className={cn(fieldClass, cart.channel === "qr_table" && "bg-muted")}
                 placeholder="mis. T03"
               />

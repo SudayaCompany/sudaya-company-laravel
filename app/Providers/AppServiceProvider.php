@@ -14,6 +14,7 @@ use App\Services\Push\WebPushTransport;
 use App\Services\Storage\DiskStorage;
 use App\Support\Access\AccessScope;
 use App\Support\Access\Rbac;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -35,6 +36,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Auth::provider('staff', fn ($app, array $config) => new StaffUserProvider($app['hash'], $config['model']));
+
+        if ($proxies = config('sudaya.trusted_proxies')) {
+            TrustProxies::at($proxies);
+        }
 
         // Di production, migrate:fresh/refresh/reset/rollback dan db:wipe ditolak: semuanya
         // menghapus tabel berisi data asli (docs/PANDUAN_SUPERADMIN.md §Jangan).
