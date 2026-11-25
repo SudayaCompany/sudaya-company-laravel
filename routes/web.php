@@ -65,7 +65,8 @@ Route::get('/kiosk', [OrderController::class, 'kiosk']);
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store']);
 Route::post('/logout', LogoutController::class);
-Route::get('/auth/confirm', ConfirmController::class);
+Route::get('/auth/confirm', [ConfirmController::class, 'show']);
+Route::post('/auth/confirm', [ConfirmController::class, 'store']);
 
 Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
     Route::get('/auth/set-password', [SetPasswordController::class, 'show']);

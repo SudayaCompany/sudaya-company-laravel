@@ -258,6 +258,8 @@ class RoutesTest extends ServerTestCase
         $password = $this->setPasswordThroughLink($link, $cashier['fullName'], '/kds');
         // Link hanya bisa dipakai sekali.
         $this->assertSame('/login?error=link', Browser::location($this->browser()->get(substr($link, strlen($this->base())))));
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
+        $this->assertSame('/login?error=link', Browser::location($this->browser()->post('/auth/confirm', ['token' => $query['token']])));
         // Password lama tidak berlaku lagi.
         $old = $this->browser()->post('/login', ['email' => $cashier['email'], 'password' => $cashier['password']]);
         $this->assertNotSame('/kds', Browser::location($old));
@@ -271,6 +273,7 @@ class RoutesTest extends ServerTestCase
         $this->assertSame('/login?error=link', Browser::location($response));
         $this->assertStringContainsString('tidak valid', Browser::page($browser->get('/login?error=link'))['props']['notice']);
         $this->assertSame('/login?error=link', Browser::location($browser->get('/auth/confirm')));
+        $this->assertSame('/login?error=link', Browser::location($browser->post('/auth/confirm', ['token' => 'palsu'])));
 
         // Link kedaluwarsa ditolak walau tokennya asli.
         $token = app(AuthLinks::class)->create($this->f('barista')['id'], 'recovery');
@@ -291,7 +294,12 @@ class RoutesTest extends ServerTestCase
     private function setPasswordThroughLink(string $link, string $fullName, string $landing): string
     {
         $browser = $this->browser();
-        $confirm = $browser->get(substr($link, strlen($this->base())));
+        $path = substr($link, strlen($this->base()));
+        // GET (juga dibuka bot preview chat) tidak memakai token: dibuka dua kali tetap valid.
+        $this->browser()->get($path);
+        $shown = Browser::page($browser->get($path));
+        $this->assertSame('auth/confirm', $shown['component']);
+        $confirm = $browser->post('/auth/confirm', ['token' => $shown['props']['token'], 'next' => $shown['props']['next']]);
         $this->assertSame('/auth/set-password', Browser::location($confirm));
         $page = Browser::page($browser->get('/auth/set-password'));
         $this->assertSame('auth/set-password', $page['component']);

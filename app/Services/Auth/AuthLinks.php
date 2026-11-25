@@ -40,6 +40,13 @@ final class AuthLinks
         return $token;
     }
 
+    /** Cek tanpa memakai token: dipanggil saat GET, yang juga dibuka bot preview WhatsApp/Telegram. */
+    public function usable(string $token): bool
+    {
+        return DB::table('auth_links')->where('token_hash', self::hash($token))
+            ->whereNull('used_at')->where('expires_at', '>', now())->exists();
+    }
+
     /** Menandai link terpakai secara atomik. Null bila tidak ada, kedaluwarsa, atau sudah dipakai. */
     public function consume(string $token): ?string
     {
