@@ -102,6 +102,8 @@ export type StaffOrder = {
   subtotal?: number;
   /** Bayar saat diantar (QR meja diantar, tunai): masuk antrean sebelum lunas. */
   payOnDelivery?: boolean;
+  /** Pesanan meja rapat: dibayar setelah rapat. */
+  meeting?: boolean;
   id: string;
   reference: string;
   orderNumber: string | null;

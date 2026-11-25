@@ -63,8 +63,8 @@ final class OutletSettings
             'tables' => DB::table('outlet_tables')
                 ->where('outlet_id', $outlet->id)
                 ->orderByRaw('length(number), number')
-                ->get(['id', 'number', 'is_active'])
-                ->map(fn ($t) => ['id' => $t->id, 'number' => $t->number, 'isActive' => (bool) $t->is_active])
+                ->get(['id', 'number', 'is_active', 'is_meeting'])
+                ->map(fn ($t) => ['id' => $t->id, 'number' => $t->number, 'isActive' => (bool) $t->is_active, 'isMeeting' => (bool) $t->is_meeting])
                 ->all(),
         ];
     }
@@ -114,18 +114,18 @@ final class OutletSettings
     }
 
     /** @return array{created: list<string>, existing: list<string>} */
-    public function addTables(User $actor, mixed $outletId, mixed $raw, AuditContext $context): array
+    public function addTables(User $actor, mixed $outletId, mixed $raw, AuditContext $context, bool $isMeeting = false): array
     {
         $outlet = $this->load($actor, $outletId);
         $numbers = OutletInput::tableNumbers($raw);
 
-        return DB::transaction(function () use ($actor, $outlet, $numbers, $context) {
+        return DB::transaction(function () use ($actor, $outlet, $numbers, $context, $isMeeting) {
             $created = [];
             foreach ($numbers as $number) {
                 // Nomor yang sudah ada (aktif maupun nonaktif) tidak diduplikasi.
                 $row = DB::selectOne(
-                    'insert into outlet_tables (company_id, outlet_id, number) values (?, ?, ?) on conflict (outlet_id, number) do nothing returning number',
-                    [$outlet->company_id, $outlet->id, $number],
+                    'insert into outlet_tables (company_id, outlet_id, number, is_meeting) values (?, ?, ?, ?) on conflict (outlet_id, number) do nothing returning number',
+                    [$outlet->company_id, $outlet->id, $number, $isMeeting],
                 );
                 if ($row !== null) {
                     $created[] = $row->number;
@@ -140,7 +140,7 @@ final class OutletSettings
                     'action' => 'outlet_table.created',
                     'entity_type' => 'outlet',
                     'entity_id' => $outlet->id,
-                    'after' => ['numbers' => $created],
+                    'after' => ['numbers' => $created, 'isMeeting' => $isMeeting],
                 ], $context);
             }
 
@@ -174,6 +174,33 @@ final class OutletSettings
         });
 
         return ['number' => $table->number, 'isActive' => $isActive];
+    }
+
+    /** Meja rapat: pesanan dari QR-nya langsung diproses, invoice langsung terbit, dibayar setelah rapat. */
+    public function setTableMeeting(User $actor, mixed $tableId, mixed $isMeeting, AuditContext $context): array
+    {
+        if (! is_bool($isMeeting)) {
+            throw new AccessException('invalid', 'Input tidak valid.');
+        }
+        [$table, $outlet] = $this->loadTable($actor, $tableId);
+        if ((bool) $table->is_meeting !== $isMeeting) {
+            DB::transaction(function () use ($actor, $outlet, $table, $isMeeting, $context) {
+                DB::table('outlet_tables')->where('id', $table->id)->update(['is_meeting' => $isMeeting, 'updated_at' => DB::raw('now()')]);
+                $this->audit->record([
+                    'company_id' => $outlet->company_id,
+                    'brand_id' => $outlet->brand_id,
+                    'outlet_id' => $outlet->id,
+                    'actor_id' => $actor->id,
+                    'action' => 'outlet_table.kind_changed',
+                    'entity_type' => 'outlet_table',
+                    'entity_id' => $table->id,
+                    'before' => ['number' => $table->number, 'isMeeting' => (bool) $table->is_meeting],
+                    'after' => ['number' => $table->number, 'isMeeting' => $isMeeting],
+                ], $context);
+            });
+        }
+
+        return ['number' => $table->number, 'isMeeting' => $isMeeting];
     }
 
     /**
@@ -233,6 +260,17 @@ final class OutletSettings
             ?? throw new AccessException('not_found', 'Meja tidak ditemukan.');
 
         return [$table, $this->load($actor, $table->outlet_id)];
+    }
+
+    /** Meja rapat yang aktif di outlet itu. */
+    public static function isMeetingTable(string $outletId, string $number): bool
+    {
+        return DB::table('outlet_tables')
+            ->where('outlet_id', $outletId)
+            ->where('number', strtoupper($number))
+            ->where('is_active', true)
+            ->where('is_meeting', true)
+            ->exists();
     }
 
     /** Meja QR sah: terdaftar dan aktif di outlet itu. */

@@ -19,12 +19,16 @@ class OrderStatusController
         return $this->render($request, 'order/status', $this->view($request, $orders, $order));
     }
 
-    /** Invoice digital pelanggan: hanya untuk pesanan lunas, dibuka dari perangkat yang sama. */
+    /**
+     * Invoice digital pelanggan, dibuka dari perangkat yang sama: untuk pesanan lunas, dan untuk
+     * pesanan meja rapat sejak dibuat (tagihan belum lunas, dibayar setelah rapat).
+     */
     public function invoice(Request $request, OrderEngine $orders, string $order): Response
     {
-        $view = $this->view($request, $orders, $order);
+        $view = $this->view($request, $orders, $order)['order'];
+        $issued = $view !== null && ($view['paymentStatus'] === 'paid' || ($view['meeting'] && $view['status'] !== 'cancelled'));
 
-        return $this->render($request, 'order/invoice', ['order' => ($view['order']['paymentStatus'] ?? null) === 'paid' ? $view['order'] : null]);
+        return $this->render($request, 'order/invoice', ['order' => $issued ? $view : null]);
     }
 
     /** @return array{order: array<string, mixed>|null} */

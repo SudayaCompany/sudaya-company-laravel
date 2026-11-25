@@ -27,7 +27,8 @@ type Outlet = {
   /** Kode QRIS terbaca: QR pelanggan berisi nominal pesanan. */
   qrisAutoAmount?: boolean;
 };
-type Table = { id: string; number: string; isActive: boolean };
+/** isMeeting: meja/ruang rapat, pesanan langsung diproses dan invoice langsung terbit, dibayar setelah rapat. */
+type Table = { id: string; number: string; isActive: boolean; isMeeting: boolean };
 
 /** Isi QR dari gambar QRIS, dibaca di browser admin; null bila tidak terbaca. */
 async function readQr(file: File): Promise<string | null> {
@@ -153,6 +154,7 @@ function SettingsForm({ outlet }: { outlet: Outlet }) {
 
 function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
   const [numbers, setNumbers] = useState("");
+  const [isMeeting, setIsMeeting] = useState(false);
   const { pending, options } = useMutation();
   const active = tables.filter((t) => t.isActive).length;
 
@@ -161,7 +163,8 @@ function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
       <CardHeader>
         <CardTitle>Daftar meja</CardTitle>
         <CardDescription>
-          Pesanan dari QR meja hanya diterima untuk meja aktif di daftar ini. {active} dari {tables.length} meja aktif.
+          Pesanan dari QR meja hanya diterima untuk meja aktif di daftar ini. {active} dari {tables.length} meja aktif. Meja personal bayar
+          saat pesan/diantar; meja rapat langsung diproses dengan invoice, dibayar setelah rapat.
         </CardDescription>
         {active > 0 ? (
           <CardAction>
@@ -176,7 +179,7 @@ function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
           className="flex flex-col gap-2 sm:flex-row"
           onSubmit={(e) => {
             e.preventDefault();
-            router.post(`/admin/outlets/${outlet.id}/tables`, { numbers }, { ...options, onFlash: (flash) => (flash as { success?: string }).success && setNumbers("") });
+            router.post(`/admin/outlets/${outlet.id}/tables`, { numbers, isMeeting }, { ...options, onFlash: (flash) => (flash as { success?: string }).success && setNumbers("") });
           }}
         >
           <Input
@@ -186,6 +189,10 @@ function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
             aria-label="Nama meja baru"
             className="uppercase"
           />
+          <label className="flex shrink-0 items-center gap-2 text-sm">
+            <Switch checked={isMeeting} onCheckedChange={setIsMeeting} aria-label="Meja rapat" />
+            Meja rapat
+          </label>
           <Button type="submit" disabled={pending || numbers.trim() === ""}>
             {pending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Tambah meja
           </Button>
@@ -196,7 +203,7 @@ function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
         ) : (
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {tables.map((table) => (
-              <TableRow key={`${table.id}:${table.isActive}`} table={table} outletCode={outlet.code} />
+              <TableRow key={`${table.id}:${table.isActive}:${table.isMeeting}`} table={table} outletCode={outlet.code} />
             ))}
           </ul>
         )}
@@ -212,11 +219,27 @@ function TableRow({ table, outletCode }: { table: Table; outletCode: string }) {
   const { pending, options } = useMutation();
   const [confirming, setConfirming] = useState(false);
   const setActive = (isActive: boolean) => router.patch(`/admin/outlet-tables/${table.id}`, { isActive }, options);
+  const setMeeting = (isMeeting: boolean) => router.patch(`/admin/outlet-tables/${table.id}`, { isMeeting }, options);
   return (
-    <li className={cn("flex items-center justify-between gap-2 rounded-lg border p-2", !table.isActive && "bg-muted/50 text-muted-foreground")}>
-      <a href={`/order?outlet=${encodeURIComponent(outletCode)}&table=${encodeURIComponent(table.number)}`} target="_blank" rel="noopener" className="font-mono font-medium hover:underline">
-        {table.number}
-      </a>
+    <li className={cn("flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2", !table.isActive && "bg-muted/50 text-muted-foreground")}>
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <a href={`/order?outlet=${encodeURIComponent(outletCode)}&table=${encodeURIComponent(table.number)}`} target="_blank" rel="noopener" className="font-mono font-medium break-all hover:underline">
+          {table.number}
+        </a>
+        {/* Ketuk untuk mengganti jenis meja: personal ↔ rapat. */}
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => setMeeting(!table.isMeeting)}
+          title={table.isMeeting ? "Jadikan meja personal" : "Jadikan meja rapat"}
+          className={cn(
+            "min-h-6 rounded-full px-2 text-xs font-medium",
+            table.isMeeting ? "bg-espresso text-white" : "border text-muted-foreground hover:border-foreground",
+          )}
+        >
+          {table.isMeeting ? "Rapat" : "Personal"}
+        </button>
+      </div>
       <div className="ml-auto flex items-center gap-0.5">
         <TableMenu table={table} />
       </div>

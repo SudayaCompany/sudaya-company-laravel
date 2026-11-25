@@ -214,18 +214,21 @@ final class OrderEngine
         $total = $subtotal;
         // Bayar saat diantar (keputusan owner 11 November 2026): pesanan QR meja yang diantar dan dibayar
         // tunai langsung masuk antrean barista; barista menerima uang di meja lalu menandai lunas.
-        $payOnDelivery = $channel === 'qr_table' && $input['type'] === 'dine_in' && $input['paymentMethod'] === 'cash';
+        // Meja rapat (keputusan owner 25 November 2026): diproses dulu, dibayar setelah rapat (tunai/QRIS).
+        $meeting = $channel === 'qr_table' && $input['type'] === 'dine_in' && $input['tableNumber'] !== null
+            && OutletSettings::isMeetingTable($row->id, $input['tableNumber']);
+        $payOnDelivery = $meeting || ($channel === 'qr_table' && $input['type'] === 'dine_in' && $input['paymentMethod'] === 'cash');
         $token = $isPos ? null : GuestTokens::create();
         $requestHash = CheckoutInput::requestHash($input);
 
-        return DB::transaction(function () use ($channel, $row, $actor, $input, $quote, $subtotal, $total, $payOnDelivery, $token, $requestHash, $context) {
+        return DB::transaction(function () use ($channel, $row, $actor, $input, $quote, $subtotal, $total, $payOnDelivery, $meeting, $token, $requestHash, $context) {
             // Permintaan di luar menu: baris tanpa harga (status pending) yang diisi kasir sebelum
             // pembayaran bisa diterima; total awal hanya menu yang ada di daftar.
             $inserted = DB::selectOne(
                 'insert into orders (company_id, brand_id, outlet_id, channel, type, status, payment_status,
                     idempotency_key, request_hash, customer_name, customer_phone, customer_department, table_number, location_note,
-                    delivery_address, notes, custom_request, custom_request_status, subtotal, discount_total, total, pay_on_delivery, access_token_hash, expires_at, created_by)
-                 values (?, ?, ?, ?::order_channel, ?::order_type, \'pending_payment\', \'pending\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?::boolean, ?,
+                    delivery_address, notes, custom_request, custom_request_status, subtotal, discount_total, total, pay_on_delivery, is_meeting, access_token_hash, expires_at, created_by)
+                 values (?, ?, ?, ?::order_channel, ?::order_type, \'pending_payment\', \'pending\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?::boolean, ?::boolean, ?,
                     case when ?::boolean then null else now() + make_interval(mins => ?::int) end, ?)
                  on conflict (outlet_id, idempotency_key) do nothing
                  returning id',
@@ -236,7 +239,7 @@ final class OrderEngine
                     $input['type'] === 'dine_in' ? $input['locationNote'] : null,
                     $input['type'] === 'delivery' ? $input['deliveryAddress'] : null,
                     $input['notes'], $input['customRequest'], $input['customRequest'] === null ? null : 'pending',
-                    $subtotal, $total, $payOnDelivery, $token['hash'] ?? null,
+                    $subtotal, $total, $payOnDelivery, $meeting, $token['hash'] ?? null,
                     $payOnDelivery, $row->pending_payment_ttl_minutes, $actor?->id,
                 ],
             );
@@ -272,7 +275,8 @@ final class OrderEngine
                     throw new AccessException('invalid', "Meja {$input['tableNumber']} tidak terdaftar atau sedang tidak aktif. Silakan tanyakan kasir.");
                 }
                 // Antar ke meja kantor: lantai + bagian/area meja wajib (keputusan owner 12 November 2026).
-                if (($locationError = CheckoutInput::requireDeskLocation($channel, $input)) !== null) {
+                // Meja rapat cukup nama ruangnya.
+                if (! $meeting && ($locationError = CheckoutInput::requireDeskLocation($channel, $input)) !== null) {
                     throw new AccessException('invalid', $locationError);
                 }
             }
@@ -332,6 +336,7 @@ final class OrderEngine
                     'type' => $input['type'],
                     'total' => $total,
                     'payOnDelivery' => $payOnDelivery,
+                    ...($meeting ? ['meeting' => true] : []),
                     'items' => array_sum(array_column($quote['lines'], 'quantity')),
                     'paymentMethod' => $input['paymentMethod'],
                     // Hanya dicatat bila ada; isi audit pesanan biasa tidak berubah.
@@ -430,6 +435,7 @@ final class OrderEngine
             'locationNote' => $order->location_note,
             'deliveryAddress' => $order->delivery_address,
             'payOnDelivery' => (bool) $order->pay_on_delivery,
+            'meeting' => (bool) $order->is_meeting,
             'cancelReason' => $order->cancel_reason,
             'expiresAt' => $this->iso($order->expires_at),
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'timezone' => $outlet->timezone],
@@ -586,6 +592,7 @@ final class OrderEngine
             // Untuk invoice pelanggan (hanya tampil setelah lunas).
             'paidAt' => $this->iso($order->paid_at),
             'payOnDelivery' => (bool) $order->pay_on_delivery,
+            'meeting' => (bool) $order->is_meeting,
             'locationNote' => $order->location_note,
             // QRIS statis outlet ditampilkan selama pesanan QRIS menunggu dibayar, dan baru setelah
             // kasir mengisi harga permintaan di luar menu (total final dulu, baru bayar).
@@ -610,7 +617,7 @@ final class OrderEngine
         if (! $actor->can('kds.view', AccessScope::outlet($outlet['id']))) {
             throw AccessException::forbidden();
         }
-        $columns = ['id', 'order_number', 'queue_number', 'status', 'payment_status', 'pay_on_delivery', 'total', 'type', 'channel', 'customer_name', 'customer_phone', 'customer_department', 'table_number', 'location_note', 'notes', 'paid_at', 'created_at', 'preparing_at', 'ready_at', 'completed_at', 'custom_request', 'custom_request_status', 'custom_request_price'];
+        $columns = ['id', 'order_number', 'queue_number', 'status', 'payment_status', 'pay_on_delivery', 'is_meeting', 'total', 'type', 'channel', 'customer_name', 'customer_phone', 'customer_department', 'table_number', 'location_note', 'notes', 'paid_at', 'created_at', 'preparing_at', 'ready_at', 'completed_at', 'custom_request', 'custom_request_status', 'custom_request_price'];
         $active = DB::table('orders')
             ->where('outlet_id', $outlet['id'])
             ->where('company_id', $actor->company_id)
@@ -645,6 +652,7 @@ final class OrderEngine
             'notes' => $o->notes,
             'paymentStatus' => $o->payment_status,
             'payOnDelivery' => (bool) $o->pay_on_delivery,
+            'meeting' => (bool) $o->is_meeting,
             'total' => (int) $o->total,
             'paidAt' => $this->iso($o->paid_at),
             // Waktu masuk antrean: saat dibayar, atau saat dibuat untuk pesanan bayar-saat-diantar.

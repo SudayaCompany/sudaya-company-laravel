@@ -127,7 +127,7 @@ export default function PosOrderPage({
                   <dd>
                     {order.channel === "qr_table" && order.type === "dine_in" ? "Antar ke meja" : ORDER_TYPE_LABELS[order.type]}
                     {order.tableNumber ? ` · Meja ${order.tableNumber}` : ""}
-                    {order.payOnDelivery ? " · bayar tunai saat diantar" : ""}
+                    {order.meeting ? " · tagihan rapat (bayar setelah rapat)" : order.payOnDelivery ? " · bayar tunai saat diantar" : ""}
                   </dd>
                   {order.locationNote ? (
                     <>

@@ -42,7 +42,12 @@ class OrderController
         // Channel dicatat untuk laporan: QR meja, QR kasir (?src=qr), atau web.
         $channel = $table !== null ? 'qr_table' : ($request->query('src') === 'qr' ? 'qr_counter' : 'website');
 
-        return Inertia::render('order/index', ['storefront' => $menu, 'table' => $table, 'channel' => $channel]);
+        return Inertia::render('order/index', [
+            'storefront' => $menu,
+            'table' => $table,
+            'channel' => $channel,
+            'meeting' => $table !== null && OutletSettings::isMeetingTable($menu['outlet']['id'], $table),
+        ]);
     }
 
     /**

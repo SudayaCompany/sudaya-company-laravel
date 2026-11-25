@@ -19,6 +19,9 @@ type InvoiceOrder = {
   total: number;
   createdAt: string;
   paidAt: string | null;
+  paymentStatus: string;
+  /** Meja rapat: invoice terbit sejak pesanan dibuat, dibayar setelah rapat. */
+  meeting?: boolean;
   outletName: string;
   timezone: string;
   paymentMethod: string | null;
@@ -27,7 +30,7 @@ type InvoiceOrder = {
 };
 
 /**
- * Invoice digital pelanggan (lunas). "Unduh PDF" memakai dialog cetak browser → Simpan sebagai PDF,
+ * Invoice digital pelanggan: lunas, atau tagihan meja rapat yang belum dibayar. "Unduh PDF" memakai dialog cetak browser → Simpan sebagai PDF,
  * jadi tidak butuh pembuat PDF di server. Akses sama dengan halaman status: cookie perangkat pemesan.
  */
 export default function InvoicePage({ order }: { order: InvoiceOrder | null }) {
@@ -43,7 +46,7 @@ export default function InvoicePage({ order }: { order: InvoiceOrder | null }) {
         <EmptyState
           icon={FileXIcon}
           title="Invoice belum tersedia"
-          description="Invoice muncul setelah pesanan lunas, dan hanya bisa dibuka dari HP/browser yang dipakai saat memesan."
+          description="Invoice muncul setelah pesanan lunas (pesanan meja rapat: langsung saat dipesan), dan hanya bisa dibuka dari HP/browser yang dipakai saat memesan."
         />
       </div>
     );
@@ -52,6 +55,7 @@ export default function InvoicePage({ order }: { order: InvoiceOrder | null }) {
   const time = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: order.timezone });
   const invoiceNo = `INV-${order.reference}`;
   const priced = order.customRequest?.status === "priced" ? order.customRequest : null;
+  const paid = order.paymentStatus === "paid";
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 print:max-w-none print:p-0">
@@ -79,7 +83,13 @@ export default function InvoicePage({ order }: { order: InvoiceOrder | null }) {
           <div className="text-right">
             <p className="text-2xl font-bold tracking-tight">INVOICE</p>
             <p className="font-mono text-sm">{invoiceNo}</p>
-            <span className="mt-1 inline-block rounded-full bg-green-100 px-3 py-0.5 text-xs font-semibold text-green-800">LUNAS</span>
+            {paid ? (
+              <span className="mt-1 inline-block rounded-full bg-green-100 px-3 py-0.5 text-xs font-semibold text-green-800">LUNAS</span>
+            ) : (
+              <span className="mt-1 inline-block rounded-full bg-amber-100 px-3 py-0.5 text-xs font-semibold text-amber-900" data-testid="invoice-unpaid">
+                BELUM LUNAS
+              </span>
+            )}
           </div>
         </header>
 
@@ -87,10 +97,10 @@ export default function InvoicePage({ order }: { order: InvoiceOrder | null }) {
           {[
             ["Nomor antrean", order.orderNumber ?? "-"],
             ["Tanggal pesan", time.format(new Date(order.createdAt))],
-            ["Dibayar", order.paidAt ? time.format(new Date(order.paidAt)) : "-"],
-            ["Metode bayar", order.paymentMethod === "cash" ? "Tunai" : (order.paymentMethod ?? "-").toUpperCase()],
+            ["Dibayar", order.paidAt ? time.format(new Date(order.paidAt)) : order.meeting ? "Setelah rapat" : "-"],
+            ["Metode bayar", !paid ? "-" : order.paymentMethod === "cash" ? "Tunai" : (order.paymentMethod ?? "-").toUpperCase()],
             ["Jenis", ORDER_TYPE_LABELS[order.type]],
-            ...(order.tableNumber ? [["Meja", order.tableNumber]] : []),
+            ...(order.tableNumber ? [[order.meeting ? "Ruang rapat" : "Meja", order.tableNumber]] : []),
             ...(order.customerName ? [["Pelanggan", order.customerName]] : []),
             ...(order.locationNote ? [["Lokasi", order.locationNote]] : []),
           ].map(([label, value]) => (

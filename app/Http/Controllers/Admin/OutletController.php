@@ -61,7 +61,7 @@ class OutletController
 
     public function storeTables(Request $request, string $outlet): RedirectResponse
     {
-        $result = $this->outlets->addTables($request->user(), $outlet, $request->input('numbers'), AuditContext::fromRequest($request));
+        $result = $this->outlets->addTables($request->user(), $outlet, $request->input('numbers'), AuditContext::fromRequest($request), $request->boolean('isMeeting'));
         $message = $result['created'] === [] ? 'Semua nomor meja sudah terdaftar.' : count($result['created']).' meja ditambahkan.';
         if ($result['created'] !== [] && $result['existing'] !== []) {
             $message .= ' Sudah ada sebelumnya: '.implode(', ', $result['existing']).'.';
@@ -73,6 +73,12 @@ class OutletController
 
     public function updateTable(Request $request, string $table): RedirectResponse
     {
+        if ($request->has('isMeeting')) {
+            $result = $this->outlets->setTableMeeting($request->user(), $table, $request->input('isMeeting'), AuditContext::fromRequest($request));
+            Inertia::flash('success', "Meja {$result['number']} sekarang ".($result['isMeeting'] ? 'meja rapat (bayar setelah rapat, invoice langsung terbit).' : 'meja personal.'));
+
+            return back();
+        }
         $result = $this->outlets->setTableActive($request->user(), $table, $request->input('isActive'), AuditContext::fromRequest($request));
         Inertia::flash('success', "Meja {$result['number']} ".($result['isActive'] ? 'diaktifkan.' : 'dinonaktifkan.'));
 
