@@ -143,7 +143,7 @@ Realtime (browser, Supabase dev, server QA `php -S` satu proses di laptop): KDS 
 6. **Konfirmasi link untuk akun yang bukan staf** langsung menutup session Supabase dan kembali ke `/login?error=link`. Next.js membiarkan session itu lalu menolak di halaman berikutnya.
 7. **Riwayat browser dienkripsi** dan dibersihkan saat logout.
 8. **Reset password staf oleh admin (GL-5)** ditambahkan dan belum ada di Next.js. Aturannya sama dengan aksi user lain: perlu `user.manage` company-wide, tidak untuk akun sendiri, akun target harus didominasi, link hanya tampil sekali, dan token tidak masuk audit.
-9. **Idle timeout sesi** 7 hari (`SESSION_LIFETIME=10080`). Next.js praktis tidak punya idle timeout.
+9. **Idle timeout sesi** 2 jam (`SESSION_LIFETIME=120`): sesi habis bila tidak ada request selama 2 jam. Next.js praktis tidak punya idle timeout.
 10. **Harga kosong ditolak.** Zod mengubah teks kosong menjadi 0, jadi Next.js menerima harga kosong sebagai Rp 0. Laravel menolaknya dengan pesan "Harga harus berupa angka." Harga Rp 0 tetap bisa diisi secara eksplisit.
 11. **Checkout bertahap.** Selama M2 checkout belum aktif. Sejak M3 checkout aktif, tetapi pembayaran tunai baru dikonfirmasi di M4. Sampai saat itu order tetap menunggu pembayaran dan tidak masuk antrean.
 12. **Error tak terduga pada aksi admin** tampil sebagai pesan "Terjadi kesalahan. Coba lagi.", sama dengan `runAction` Next.js, bukan halaman 500.

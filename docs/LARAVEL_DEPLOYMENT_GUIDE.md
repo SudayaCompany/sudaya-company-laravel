@@ -31,7 +31,7 @@ Isi di panel hosting, bukan di Git. Contoh lengkap ada di `.env.example`.
 | `SESSION_DRIVER` | `file` (satu server) |
 | `SESSION_ENCRYPT` | `true` |
 | `SESSION_SECURE_COOKIE` | `true` |
-| `SESSION_LIFETIME` | `10080` |
+| `SESSION_LIFETIME` | `120` |
 | `CACHE_STORE` | `file` |
 | `AUTH_TOKEN_CACHE_DRIVER` | `file` |
 | `QUEUE_CONNECTION` | `sync` |
