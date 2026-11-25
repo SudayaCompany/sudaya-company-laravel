@@ -82,8 +82,8 @@ class OutletsTest extends ServerTestCase
         $flash = $this->act($admin, 'PUT', "/admin/outlets/{$outletId}", ['name' => 'X', 'orderNumberPrefix' => 'ETO', 'pendingPaymentTtlMinutes' => 30, 'isActive' => true], "/admin/outlets/{$outletId}");
         $this->assertSame('Nama outlet minimal 2 karakter.', $flash['error'] ?? null);
 
-        $flash = $this->act($admin, 'POST', "/admin/outlets/{$outletId}/tables", ['numbers' => 't01, t02'], "/admin/outlets/{$outletId}");
-        $this->assertSame('2 meja ditambahkan.', $flash['success'] ?? null);
+        $flash = $this->act($admin, 'POST', "/admin/outlets/{$outletId}/tables", ['numbers' => 't01, t02, meja bph'], "/admin/outlets/{$outletId}");
+        $this->assertSame('3 meja ditambahkan.', $flash['success'] ?? null);
         $flash = $this->act($admin, 'POST', "/admin/outlets/{$outletId}/tables", ['numbers' => 'T02'], "/admin/outlets/{$outletId}");
         $this->assertSame('Semua nomor meja sudah terdaftar.', $flash['success'] ?? null);
         $t02 = collect(Browser::page($admin->get("/admin/outlets/{$outletId}"))['props']['tables'])->firstWhere('number', 'T02')['id'];
@@ -94,12 +94,17 @@ class OutletsTest extends ServerTestCase
         $qr = Browser::page($admin->get("/admin/outlets/{$outletId}/qr"));
         $this->assertSame('admin/outlets/qr', $qr['component']);
         $this->assertSame($code, $qr['props']['outlet']['code']);
-        $this->assertSame(['T01'], array_column($qr['props']['tables'], 'number'));
+        $this->assertSame(['T01', 'MEJA BPH'], array_column($qr['props']['tables'], 'number'));
 
         // Halaman QR: meja aktif membuka menu; meja nonaktif/tidak terdaftar ditolak dengan pesan.
         $guest = $this->browser();
         $page = Browser::page($guest->get("/order?outlet={$code}&table=t01"));
         $this->assertSame(['T01', 'qr_table', 'Outlet E2E Baru'], [$page['props']['table'], $page['props']['channel'], $page['props']['storefront']['outlet']['name']]);
+        // Nama meja berspasi (seperti di lembar QR) dikenali, termasuk huruf kecil/spasi ganda.
+        foreach (['MEJA BPH', 'meja  bph'] as $table) {
+            $props = Browser::page($guest->get("/order?outlet={$code}&table=".rawurlencode($table)))['props'];
+            $this->assertSame('MEJA BPH', $props['table'] ?? null, $table);
+        }
         foreach (['T02', 'T99', 'T 01'] as $table) {
             $props = Browser::page($guest->get("/order?outlet={$code}&table=".rawurlencode($table)))['props'];
             $this->assertSame('table_unknown', $props['notice'] ?? null, $table);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Catalog\Storefront;
+use App\Services\Outlets\OutletInput;
 use App\Services\Outlets\OutletSettings;
 use App\Services\Security\ClientIp;
 use App\Services\Security\RateLimits;
@@ -14,8 +15,6 @@ use Inertia\Response;
 /** Menu customer. Publik: guest boleh melihat menu tanpa login (PRD §32). */
 class OrderController
 {
-    private const TABLE_PATTERN = '/^[A-Za-z0-9-]{1,10}$/';
-
     /** Hitung ulang keranjang per IP per menit (dipanggil tiap isi keranjang berubah). */
     private const QUOTE_LIMIT_PER_MINUTE = 300;
 
@@ -23,7 +22,9 @@ class OrderController
     {
         // QR meja: /order?outlet=SDY01&table=T03 (PRD §110).
         $rawTable = $request->query('table');
-        $table = is_string($rawTable) && preg_match(self::TABLE_PATTERN, $rawTable) === 1 ? strtoupper($rawTable) : null;
+        // Pola dan bentuk baku sama dengan daftar meja admin (nama boleh berspasi, mis. MEJA BPH).
+        $table = is_string($rawTable) ? OutletInput::tableName($rawTable) : null;
+        $table = $table !== null && preg_match(OutletInput::TABLE_PATTERN, $table) === 1 ? $table : null;
         $outletCode = is_string($request->query('outlet')) ? $request->query('outlet') : $storefront->defaultOutletCode();
 
         if ($outletCode === null) {
