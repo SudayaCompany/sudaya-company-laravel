@@ -90,6 +90,9 @@ done
 # Folder perantara yang dibuat `install -d` milik root: seluruh storage diserahkan ke user aplikasi.
 chown -R "$APP_USER:$APP_USER" "$APP_DIR/shared/storage"
 find "$APP_DIR/shared/storage" -type d -exec chmod 750 {} +
+# Nginx (www-data) hanya boleh menembus ke foto publik (menu, QRIS); folder lain tetap tertutup.
+chmod o+x "$APP_DIR/shared/storage" "$APP_DIR/shared/storage/app"
+find "$APP_DIR/shared/storage/app/public" -type d -exec chmod 755 {} +
 install -d -o "$APP_USER" -g "$APP_USER" -m 700 "$BACKUP_DIR"
 
 step "PostgreSQL 17: database ${APP_USER}"

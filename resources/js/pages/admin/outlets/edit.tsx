@@ -1,5 +1,5 @@
 import { Head, Link, router } from "@inertiajs/react";
-import { ImageUpIcon, Loader2Icon, PlusIcon, PrinterIcon, QrCodeIcon, SaveIcon, TableIcon, Trash2Icon } from "lucide-react";
+import { ImageUpIcon, Loader2Icon, PencilIcon, PlusIcon, PrinterIcon, QrCodeIcon, SaveIcon, TableIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ConfirmAction } from "@/components/confirm-action";
@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -216,6 +217,9 @@ function TableRow({ table, outletCode }: { table: Table; outletCode: string }) {
       <a href={`/order?outlet=${encodeURIComponent(outletCode)}&table=${encodeURIComponent(table.number)}`} target="_blank" rel="noopener" className="font-mono font-medium hover:underline">
         {table.number}
       </a>
+      <div className="ml-auto flex items-center gap-0.5">
+        <TableMenu table={table} />
+      </div>
       {/* Menonaktifkan meja langsung menolak pesanan dari QR meja itu, jadi dikonfirmasi; mengaktifkan tidak. */}
       <Switch
         checked={table.isActive}
@@ -232,6 +236,88 @@ function TableRow({ table, outletCode }: { table: Table; outletCode: string }) {
         onConfirm={() => setActive(false)}
       />
     </li>
+  );
+}
+
+/** Ubah nama atau hapus meja. QR lama berisi nama lama, jadi keduanya membuat QR tercetak tidak berlaku. */
+function TableMenu({ table }: { table: Table }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(table.number);
+  const [pending, setPending] = useState(false);
+
+  function rename(e: React.FormEvent) {
+    e.preventDefault();
+    router.patch(
+      `/admin/outlet-tables/${table.id}/name`,
+      { number: name },
+      {
+        preserveScroll: true,
+        onStart: () => setPending(true),
+        onFinish: () => setPending(false),
+        // Pesan gagal tampil sebagai toast; dialog tetap terbuka supaya bisa dikoreksi.
+        onFlash: (flash) => {
+          if (!(flash as { error?: unknown }).error) setOpen(false);
+        },
+      },
+    );
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={`Ubah nama meja ${table.number}`}
+        onClick={() => {
+          setName(table.number);
+          setOpen(true);
+        }}
+      >
+        <PencilIcon />
+      </Button>
+      <ConfirmAction
+        trigger={
+          <Button type="button" size="icon-sm" variant="ghost" aria-label={`Hapus meja ${table.number}`}>
+            <Trash2Icon />
+          </Button>
+        }
+        title={`Hapus meja ${table.number}?`}
+        description="QR yang sudah tercetak untuk meja ini tidak bisa dipakai lagi. Pesanan lama tidak berubah."
+        confirmLabel="Hapus meja"
+        onConfirm={() => router.delete(`/admin/outlet-tables/${table.id}`, { preserveScroll: true })}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ubah nama meja</DialogTitle>
+            <DialogDescription>QR lama untuk meja ini tidak berlaku lagi setelah namanya diganti. Cetak ulang QR meja ini.</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={rename}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`table-name-${table.id}`}>Nama meja</Label>
+              <Input
+                id={`table-name-${table.id}`}
+                value={name}
+                onChange={(e) => setName(e.target.value.toUpperCase())}
+                required
+                maxLength={30}
+                className="font-mono uppercase"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending ? <Loader2Icon className="animate-spin" /> : null}
+                Simpan
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -261,7 +347,7 @@ function QrisSettings({ outlet }: { outlet: Outlet }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
-          <Label>QRIS outlet (statis)</Label>
+          <Label>Gambar QRIS outlet</Label>
           <p className="text-xs text-muted-foreground">
             Unggah gambar QRIS resmi Sudaya (dari bank/penyedia QRIS). Kodenya dibaca otomatis, lalu tiap pesanan mendapat QR dengan nominal sudah terisi; kasir tetap
             menekan "Konfirmasi QRIS diterima" setelah dana terlihat masuk. Tanpa gambar, pilihan QRIS tidak muncul.

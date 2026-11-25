@@ -78,4 +78,22 @@ class OutletController
 
         return back();
     }
+
+    public function renameTable(Request $request, string $table): RedirectResponse
+    {
+        $result = $this->outlets->renameTable($request->user(), $table, $request->input('number'), AuditContext::fromRequest($request));
+        Inertia::flash('success', $result['before'] === $result['number']
+            ? 'Nama meja tidak berubah.'
+            : "Meja {$result['before']} diganti menjadi {$result['number']}. Cetak ulang QR meja ini.");
+
+        return back();
+    }
+
+    public function destroyTable(Request $request, string $table): RedirectResponse
+    {
+        $result = $this->outlets->deleteTable($request->user(), $table, AuditContext::fromRequest($request));
+        Inertia::flash('success', "Meja {$result['number']} dihapus.");
+
+        return back();
+    }
 }

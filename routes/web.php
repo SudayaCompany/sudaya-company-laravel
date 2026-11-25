@@ -59,6 +59,7 @@ Route::get('/order', [OrderController::class, 'show']);
 Route::post('/order/quote', [OrderController::class, 'quote']);
 Route::post('/order/checkout', CheckoutController::class);
 Route::get('/order/status/{order}', OrderStatusController::class);
+Route::get('/order/status/{order}/invoice', [OrderStatusController::class, 'invoice']);
 Route::get('/kiosk', [OrderController::class, 'kiosk']);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
@@ -207,6 +208,8 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::post('/outlets/{outlet}/ordering', [OutletController::class, 'updateOrdering']);
             Route::post('/outlets/{outlet}/tables', [OutletController::class, 'storeTables']);
             Route::patch('/outlet-tables/{table}', [OutletController::class, 'updateTable']);
+            Route::patch('/outlet-tables/{table}/name', [OutletController::class, 'renameTable']);
+            Route::delete('/outlet-tables/{table}', [OutletController::class, 'destroyTable']);
 
             Route::get('/categories', [CategoryController::class, 'index']);
             Route::post('/categories', [CategoryController::class, 'store']);

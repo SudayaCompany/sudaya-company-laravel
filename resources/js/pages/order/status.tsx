@@ -1,5 +1,5 @@
 import { Head, Link } from "@inertiajs/react";
-import { CheckIcon, ClockIcon, CoffeeIcon, SearchXIcon, XCircleIcon } from "lucide-react";
+import { CheckIcon, ClockIcon, CoffeeIcon, FileTextIcon, SearchXIcon, XCircleIcon } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 
@@ -272,6 +272,11 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
         {requestPending ? <p className="text-xs text-muted-foreground">Belum termasuk permintaan di luar menu; harganya diisi kasir.</p> : null}
       </section>
 
+      {order.paymentStatus === "paid" ? (
+        <Link href={`/order/status/${order.id}/invoice`} className={cn(buttonVariants({ size: "lg" }), "h-12 rounded-full")} data-testid="invoice-link">
+          <FileTextIcon /> Lihat & unduh invoice
+        </Link>
+      ) : null}
       <Link href={`/order?outlet=${order.outletCode}`} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 rounded-full")}>
         Pesan lagi
       </Link>

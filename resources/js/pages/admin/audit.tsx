@@ -46,6 +46,8 @@ const ACTION_LABELS: Record<string, string> = {
   "outlet.updated": "Pengaturan outlet diubah",
   "outlet_table.created": "Meja ditambahkan",
   "outlet_table.status_changed": "Status meja diubah",
+  "outlet_table.renamed": "Nama meja diubah",
+  "outlet_table.deleted": "Meja dihapus",
   "category.created": "Kategori dibuat",
   "category.updated": "Kategori diubah",
   "category.deleted": "Kategori dihapus",

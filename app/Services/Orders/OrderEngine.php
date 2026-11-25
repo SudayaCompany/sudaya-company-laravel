@@ -583,6 +583,8 @@ final class OrderEngine
             'outletCode' => $order->outlet_code,
             'timezone' => $order->timezone,
             'paymentMethod' => $method,
+            // Untuk invoice pelanggan (hanya tampil setelah lunas).
+            'paidAt' => $this->iso($order->paid_at),
             'payOnDelivery' => (bool) $order->pay_on_delivery,
             'locationNote' => $order->location_note,
             // QRIS statis outlet ditampilkan selama pesanan QRIS menunggu dibayar, dan baru setelah

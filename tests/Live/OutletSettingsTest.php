@@ -177,6 +177,34 @@ class OutletSettingsTest extends LiveTestCase
         $this->expectAccess('forbidden', fn () => $this->settings()->setTableActive($this->actor('managerA'), $tableId, true, $this->audit()));
     }
 
+    public function test_ubah_nama_dan_hapus_meja(): void
+    {
+        $A = static::$fixture['A'];
+        $this->settings()->addTables($this->actor('adminA'), $this->outletId(), 'R1, R2', $this->audit());
+        $r1 = DB::table('outlet_tables')->where('outlet_id', $this->outletId())->where('number', 'R1')->value('id');
+
+        // Nama baru dibakukan (huruf besar, satu spasi); QR baru langsung dikenali, nama lama tidak.
+        $this->assertSame(['before' => 'R1', 'number' => 'RUANG RAPAT'], $this->settings()->renameTable($this->actor('adminA'), $r1, '  ruang   rapat ', $this->audit()));
+        $this->assertTrue(OutletSettings::isActiveTable($this->outletId(), 'RUANG RAPAT'));
+        $this->assertFalse(OutletSettings::isActiveTable($this->outletId(), 'R1'));
+        $this->assertSame(1, $this->ctx()->countAudit($A['id'], 'outlet_table.renamed', $r1));
+        $this->expectAccess('conflict', fn () => $this->settings()->renameTable($this->actor('adminA'), $r1, 'r2', $this->audit()), '/Meja R2 sudah ada/');
+        $this->expectAccess('invalid', fn () => $this->settings()->renameTable($this->actor('adminA'), $r1, 'meja#1', $this->audit()));
+        $this->expectAccess('invalid', fn () => $this->settings()->renameTable($this->actor('adminA'), $r1, '   ', $this->audit()));
+        $this->expectAccess('forbidden', fn () => $this->settings()->renameTable($this->actor('managerA'), $r1, 'X9', $this->audit()));
+        $this->expectAccess('not_found', fn () => $this->settings()->renameTable($this->actor('superB'), $r1, 'X9', $this->audit()));
+        $this->assertSame('RUANG RAPAT', DB::table('outlet_tables')->where('id', $r1)->value('number'));
+
+        // Hapus: QR tidak dikenali lagi, nama bisa dipakai ulang; izin sama dengan ubah meja.
+        $this->expectAccess('forbidden', fn () => $this->settings()->deleteTable($this->actor('managerA'), $r1, $this->audit()));
+        $this->expectAccess('not_found', fn () => $this->settings()->deleteTable($this->actor('superB'), $r1, $this->audit()));
+        $this->assertSame(['number' => 'RUANG RAPAT'], $this->settings()->deleteTable($this->actor('adminA'), $r1, $this->audit()));
+        $this->assertFalse(DB::table('outlet_tables')->where('id', $r1)->exists());
+        $this->assertSame(1, $this->ctx()->countAudit($A['id'], 'outlet_table.deleted', $r1));
+        $this->expectAccess('not_found', fn () => $this->settings()->deleteTable($this->actor('adminA'), $r1, $this->audit()));
+        $this->assertSame(['created' => ['RUANG RAPAT'], 'existing' => []], $this->settings()->addTables($this->actor('adminA'), $this->outletId(), 'Ruang Rapat', $this->audit()));
+    }
+
     public function test_checkout_qr_meja_hanya_untuk_meja_aktif_terdaftar(): void
     {
         $this->settings()->addTables($this->actor('adminA'), $this->outletId(), 'Q1, Q2', $this->audit());

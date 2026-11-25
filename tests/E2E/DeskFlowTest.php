@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Psr\Http\Message\ResponseInterface;
 use Tests\Live\LiveContext;
+use Tests\Unit\QrisTest;
 
 /**
  * Pesanan meja kantor lewat HTTP sungguhan: admin mengunggah QRIS (biaya antar dihapus 11 November
@@ -102,8 +103,8 @@ class DeskFlowTest extends ServerTestCase
 
         // Payload persis seperti browser (FormData: boolean menjadi "0").
         $png = "\x89PNG\r\n\x1a\n".str_repeat('q', 256);
-        $flash = $this->flash($admin, $admin->multipart("/admin/outlets/{$outletId}/ordering", ['removeQris' => '0'], ['qris' => ['name' => 'qris.png', 'bytes' => $png, 'type' => 'image/png']]));
-        $this->assertSame('QRIS outlet disimpan; QRIS aktif untuk pelanggan.', $flash['success'] ?? null);
+        $flash = $this->flash($admin, $admin->multipart("/admin/outlets/{$outletId}/ordering", ['removeQris' => '0', 'qrisPayload' => QrisTest::staticQris()], ['qris' => ['name' => 'qris.png', 'bytes' => $png, 'type' => 'image/png']]));
+        $this->assertSame('QRIS outlet disimpan; nominal pesanan terisi otomatis saat pelanggan scan.', $flash['success'] ?? null);
         $this->assertNotNull(Browser::page($admin->get("/admin/outlets/{$outletId}"))['props']['outlet']['qrisImageUrl']);
         $this->assertSame(403, $this->login($this->f('cashier'))->get("/admin/outlets/{$outletId}")->getStatusCode());
     }
@@ -122,6 +123,7 @@ class DeskFlowTest extends ServerTestCase
         // tampil sampai kasir mengisi harganya (total final dulu, baru bayar).
         $this->assertSame(['text' => 'Teh tarik 1 gelas', 'status' => 'pending', 'price' => null], $status['customRequest']);
         $this->assertNull($status['qrisImageUrl']);
+        $this->assertNull(Browser::page($guest->get("/order/status/{$body['orderId']}/invoice"))['props']['order'], 'invoice belum ada sebelum lunas');
         $this->assertSame([null, 'Teh tarik 1 gelas'], array_values((array) DB::table('orders')->where('id', $body['orderId'])->first(['notes', 'custom_request'])));
 
         $barista = $this->login($this->f('cashier'));
@@ -152,6 +154,13 @@ class DeskFlowTest extends ServerTestCase
 
         $after = Browser::page($guest->get("/order/status/{$body['orderId']}"))['props']['order'];
         $this->assertSame(['queued', null], [$after['status'], $after['qrisImageUrl']]);
+
+        // Invoice digital setelah lunas, hanya dari perangkat pemesan.
+        $invoice = Browser::page($guest->get("/order/status/{$body['orderId']}/invoice"));
+        $this->assertSame('order/invoice', $invoice['component']);
+        $this->assertSame([60_000, 'qris', 'L2-07'], [$invoice['props']['order']['total'], $invoice['props']['order']['paymentMethod'], $invoice['props']['order']['tableNumber']]);
+        $this->assertNotNull($invoice['props']['order']['paidAt']);
+        $this->assertNull(Browser::page($this->browser()->get("/order/status/{$body['orderId']}/invoice"))['props']['order'], 'perangkat lain tidak bisa membuka invoice');
     }
 
     public function test_antar_ke_meja_tunai_dibayar_ke_kasir_saat_diantar(): void

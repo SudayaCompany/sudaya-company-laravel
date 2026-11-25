@@ -102,6 +102,9 @@ step "Build aset tampilan"
 [ -f "$REL/public/build/manifest.json" ] || die "build aset gagal (public/build/manifest.json tidak ada)"
 # Foto menu di shared/storage/app/public disajikan Nginx lewat /storage.
 (cd "$REL" && as_app php artisan storage:link >/dev/null)
+# Nginx (www-data) hanya boleh menembus ke foto publik; folder lain tetap 750 (server lama: provision sebelum 25 Nov 2026).
+chmod o+x "$APP_DIR/shared/storage" "$APP_DIR/shared/storage/app"
+find "$APP_DIR/shared/storage/app/public" -type d -exec chmod 755 {} +
 
 cd "$REL"
 step "Migration database"
