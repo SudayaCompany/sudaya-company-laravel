@@ -207,6 +207,26 @@ sudo sudaya-deploy          # sekali manual: memasang skrip dan cron auto deploy
 
 Setelah itu cukup `git push origin prod`; perubahan tayang ±5 menit setelah tanda hijau.
 
+**Repo private**: cron tidak bisa mengetik username/password GitHub, jadi VPS memakai *deploy key* (kunci SSH baca-saja khusus repo ini):
+
+```sh
+sudo -u sudaya mkdir -p -m 700 /var/www/sudaya/.ssh
+sudo -u sudaya ssh-keygen -t ed25519 -N "" -C "sudaya-vps-deploy" -f /var/www/sudaya/.ssh/id_ed25519
+sudo cat /var/www/sudaya/.ssh/id_ed25519.pub
+```
+
+Tempel isinya di GitHub → repo → **Settings → Deploy keys → Add deploy key** (judul `VPS sudaya`, **jangan** centang *Allow write access*). Lalu:
+
+```sh
+sudo -u sudaya sh -c 'ssh-keyscan -t ed25519 github.com >> /var/www/sudaya/.ssh/known_hosts'
+sudo -u sudaya ssh -T git@github.com    # harus "successfully authenticated"
+sudo -u sudaya git --git-dir=/var/www/sudaya/repo.git remote set-url origin git@github.com:SudayaCompany/sudaya-company-laravel.git
+sudo sed -i 's#^REPO_URL=.*#REPO_URL=git@github.com:SudayaCompany/sudaya-company-laravel.git#' /var/www/sudaya/deploy.conf
+sudo sudaya-deploy --auto; echo "exit $?"   # tanpa pertanyaan login, "exit 0"
+```
+
+Pertama kali menyalakan auto deploy di server yang dipasang sebelum 25 November 2026, cron perlu dipasang manual sekali: `sudo install -m 644 /var/www/sudaya/current/deploy/cron.sudaya /etc/cron.d/sudaya`.
+
 - **Log**: `sudo tail -n 50 /var/log/sudaya-deploy.log` (hanya terisi saat ada rilis).
 - **Migration baru tidak pernah dijalankan otomatis.** Auto deploy berhenti, mencatat commit itu sebagai gagal, dan tidak mencoba ulang. Baca isi migration-nya, lalu `ssh sudaya` → `sudo sudaya-deploy --migrate`.
 - Rilis yang gagal cek kesehatan otomatis dibatalkan dan tidak dicoba ulang; perbaiki kode lalu push commit baru.

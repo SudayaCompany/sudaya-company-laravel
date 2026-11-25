@@ -10,6 +10,7 @@ use App\Services\Catalog\CatalogInput;
 use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
+use App\Services\Orders\Qris;
 use App\Support\Access\AccessScope;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -56,6 +57,8 @@ final class OutletSettings
                 'pendingPaymentTtlMinutes' => (int) $outlet->pending_payment_ttl_minutes,
                 'isActive' => (bool) $outlet->is_active,
                 'qrisImageUrl' => MenuImages::url($outlet->qris_image_path),
+                // Kode QRIS terbaca: pelanggan mendapat QR dengan nominal terisi otomatis.
+                'qrisAutoAmount' => $outlet->qris_payload !== null,
             ],
             'tables' => DB::table('outlet_tables')
                 ->where('outlet_id', $outlet->id)
@@ -191,27 +194,37 @@ final class OutletSettings
      * kasir/barista). Gambar lama dihapus setelah diganti. Biaya antar ke meja dihapus atas
      * keputusan owner 11 November 2026 (kolom lama tetap ada, selalu 0).
      *
-     * @return array{qris: bool}
+     * Kode QRIS (`qrisPayload`) dibaca browser admin dari gambar yang sama; bila tidak terbaca,
+     * QRIS tetap aktif tetapi pelanggan mengetik nominal sendiri.
+     *
+     * @return array{qris: bool, autoAmount: bool}
      */
     public function updateOrdering(User $actor, mixed $outletId, array $raw, mixed $qris, AuditContext $context): array
     {
         $outlet = $this->load($actor, $outletId);
         $image = MenuImages::read($qris);
         $remove = CatalogInput::boolean($raw['removeQris'] ?? false);
+        $rawPayload = $raw['qrisPayload'] ?? null;
+        $payload = Qris::normalize($rawPayload);
+        if ($image !== null && $rawPayload !== null && $rawPayload !== '' && $payload === null) {
+            throw new AccessException('invalid', 'Gambar ini bukan QRIS yang sah. Unggah gambar QRIS resmi dari bank/penyedia QRIS.');
+        }
         $newPath = $image === null ? null : MenuImages::path($actor->company_id, $outlet->brand_id, $image['ext']);
         if ($image !== null) {
             $this->images->upload($newPath, $image['bytes'], $image['contentType']);
         }
         $oldPath = $outlet->qris_image_path;
         $path = $newPath ?? ($remove ? null : $oldPath);
+        // Kode ikut gambarnya: gambar baru membawa kodenya sendiri, hapus QRIS menghapus keduanya.
+        $newPayload = $path === null ? null : ($newPath !== null ? $payload : $outlet->qris_payload);
         try {
-            DB::transaction(function () use ($actor, $outlet, $path, $oldPath, $context) {
-                DB::table('outlets')->where('id', $outlet->id)->update(['qris_image_path' => $path, 'updated_at' => DB::raw('now()')]);
+            DB::transaction(function () use ($actor, $outlet, $path, $oldPath, $newPayload, $context) {
+                DB::table('outlets')->where('id', $outlet->id)->update(['qris_image_path' => $path, 'qris_payload' => $newPayload, 'updated_at' => DB::raw('now()')]);
                 $this->audit->record([
                     'company_id' => $outlet->company_id, 'brand_id' => $outlet->brand_id, 'outlet_id' => $outlet->id, 'actor_id' => $actor->id,
                     'action' => 'outlet.ordering_updated', 'entity_type' => 'outlet', 'entity_id' => $outlet->id,
                     'before' => ['qris' => $oldPath !== null],
-                    'after' => ['qris' => $path !== null, 'qrisReplaced' => $path !== $oldPath],
+                    'after' => ['qris' => $path !== null, 'qrisReplaced' => $path !== $oldPath, 'qrisAutoAmount' => $newPayload !== null],
                 ], $context);
             });
         } catch (Throwable $error) {
@@ -234,7 +247,7 @@ final class OutletSettings
             }
         }
 
-        return ['qris' => $path !== null];
+        return ['qris' => $path !== null, 'autoAmount' => $newPayload !== null];
     }
 
     private function load(User $actor, mixed $outletId): object

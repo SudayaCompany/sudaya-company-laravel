@@ -49,8 +49,12 @@ class OutletController
     /** Biaya antar ke meja + QRIS statis outlet (multipart: foto QRIS opsional). */
     public function updateOrdering(Request $request, string $outlet): RedirectResponse
     {
-        $result = $this->outlets->updateOrdering($request->user(), $outlet, ['removeQris' => $request->boolean('removeQris')], $request->file('qris'), AuditContext::fromRequest($request));
-        Inertia::flash('success', $result['qris'] ? 'QRIS outlet disimpan; QRIS aktif untuk pelanggan.' : 'QRIS outlet dihapus; pelanggan bayar tunai.');
+        $result = $this->outlets->updateOrdering($request->user(), $outlet, ['removeQris' => $request->boolean('removeQris'), 'qrisPayload' => $request->input('qrisPayload')], $request->file('qris'), AuditContext::fromRequest($request));
+        Inertia::flash('success', match (true) {
+            ! $result['qris'] => 'QRIS outlet dihapus; pelanggan bayar tunai.',
+            $result['autoAmount'] => 'QRIS outlet disimpan; nominal pesanan terisi otomatis saat pelanggan scan.',
+            default => 'QRIS outlet disimpan, tetapi kodenya tidak terbaca: pelanggan mengetik nominal sendiri. Unggah gambar QRIS yang lebih jelas agar nominal terisi otomatis.',
+        });
 
         return back();
     }

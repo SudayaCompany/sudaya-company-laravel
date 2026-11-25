@@ -23,8 +23,30 @@ type Outlet = {
   pendingPaymentTtlMinutes: number;
   isActive: boolean;
   qrisImageUrl?: string | null;
+  /** Kode QRIS terbaca: QR pelanggan berisi nominal pesanan. */
+  qrisAutoAmount?: boolean;
 };
 type Table = { id: string; number: string; isActive: boolean };
+
+/** Isi QR dari gambar QRIS, dibaca di browser admin; null bila tidak terbaca. */
+async function readQr(file: File): Promise<string | null> {
+  try {
+    const { default: jsQR } = await import("jsqr");
+    const bitmap = await createImageBitmap(file);
+    // Foto besar diperkecil: lebih cepat dan tetap terbaca.
+    const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return jsQR(data, width, height)?.data ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function useMutation() {
   const [pending, setPending] = useState(false);
@@ -218,9 +240,16 @@ function QrisSettings({ outlet }: { outlet: Outlet }) {
   const { pending, options } = useMutation();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [payload, setPayload] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const save = (removeQris = false) =>
-    router.post(`/admin/outlets/${outlet.id}/ordering`, { removeQris, ...(file ? { qris: file } : {}) }, { ...options, forceFormData: true });
+    router.post(
+      `/admin/outlets/${outlet.id}/ordering`,
+      { removeQris, ...(file ? { qris: file, qrisPayload: payload ?? "" } : {}) },
+      { ...options, forceFormData: true },
+    );
+  const readable = payload?.startsWith("000201") ?? false;
 
   return (
     <Card>
@@ -234,8 +263,8 @@ function QrisSettings({ outlet }: { outlet: Outlet }) {
         <div className="flex flex-col gap-2">
           <Label>QRIS outlet (statis)</Label>
           <p className="text-xs text-muted-foreground">
-            Unggah foto/gambar QRIS resmi Sudaya (dari bank/penyedia QRIS). Pelanggan yang memilih QRIS melihat gambar ini beserta nominal; kasir menekan "Konfirmasi QRIS
-            diterima" setelah dana terlihat masuk. Tanpa gambar, pilihan QRIS tidak muncul.
+            Unggah gambar QRIS resmi Sudaya (dari bank/penyedia QRIS). Kodenya dibaca otomatis, lalu tiap pesanan mendapat QR dengan nominal sudah terisi; kasir tetap
+            menekan "Konfirmasi QRIS diterima" setelah dana terlihat masuk. Tanpa gambar, pilihan QRIS tidak muncul.
           </p>
           <input
             ref={input}
@@ -248,6 +277,14 @@ function QrisSettings({ outlet }: { outlet: Outlet }) {
               const picked = e.target.files?.[0] ?? null;
               setFile(picked);
               setPreview(picked ? URL.createObjectURL(picked) : null);
+              setPayload(null);
+              if (picked) {
+                setReading(true);
+                readQr(picked).then((text) => {
+                  setPayload(text);
+                  setReading(false);
+                });
+              }
             }}
           />
           <div className="flex flex-wrap items-center gap-3">
@@ -277,8 +314,21 @@ function QrisSettings({ outlet }: { outlet: Outlet }) {
               ) : null}
             </div>
           </div>
+          <p className="text-sm" role="status" data-testid="qris-auto-amount">
+            {reading
+              ? "Membaca kode QRIS…"
+              : file
+                ? readable
+                  ? "✓ Kode QRIS terbaca: nominal pesanan akan terisi otomatis."
+                  : "Kode QRIS tidak terbaca dari gambar ini. QRIS tetap bisa dipakai, tetapi pelanggan mengetik nominal sendiri. Coba gambar yang lebih jelas dan tidak terpotong."
+                : outlet.qrisImageUrl
+                  ? outlet.qrisAutoAmount
+                    ? "✓ Nominal pesanan terisi otomatis saat pelanggan scan."
+                    : "Nominal otomatis belum aktif: unggah ulang gambar QRIS agar kodenya terbaca."
+                  : null}
+          </p>
         </div>
-        <Button className="w-fit" onClick={() => save()} disabled={pending}>
+        <Button className="w-fit" onClick={() => save()} disabled={pending || reading}>
           {pending ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} Simpan QRIS
         </Button>
       </CardContent>

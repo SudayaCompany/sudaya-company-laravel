@@ -568,11 +568,12 @@ final class OrderEngine
         $order = DB::table('orders')
             ->join('outlets', 'outlets.id', '=', 'orders.outlet_id')
             ->where('orders.id', strtolower($orderId))
-            ->first(['orders.*', 'outlets.name as outlet_name', 'outlets.code as outlet_code', 'outlets.timezone', 'outlets.qris_image_path']);
+            ->first(['orders.*', 'outlets.name as outlet_name', 'outlets.code as outlet_code', 'outlets.timezone', 'outlets.qris_image_path', 'outlets.qris_payload']);
         if ($order === null || ! GuestTokens::verify($token, $order->access_token_hash)) {
             return null;
         }
         $method = DB::table('payments')->where('order_id', $order->id)->orderBy('created_at')->value('method');
+        $awaitingQris = $method === 'qris' && $order->payment_status === 'pending' && $order->custom_request_status !== 'pending';
 
         return [
             ...$this->publicOrder($order),
@@ -586,8 +587,9 @@ final class OrderEngine
             'locationNote' => $order->location_note,
             // QRIS statis outlet ditampilkan selama pesanan QRIS menunggu dibayar, dan baru setelah
             // kasir mengisi harga permintaan di luar menu (total final dulu, baru bayar).
-            'qrisImageUrl' => $method === 'qris' && $order->payment_status === 'pending' && $order->custom_request_status !== 'pending'
-                ? MenuImages::url($order->qris_image_path) : null,
+            'qrisImageUrl' => $awaitingQris ? MenuImages::url($order->qris_image_path) : null,
+            // QR dengan nominal pesanan terisi (dibuat dari kode QRIS statis outlet bila terbaca).
+            'qrisPayload' => $awaitingQris && $order->qris_payload !== null && (int) $order->total > 0 ? Qris::withAmount($order->qris_payload, (int) $order->total) : null,
             'lines' => $this->lines([$order->id])[$order->id] ?? [],
             // Topik realtime turunan hash token: hanya pemegang token yang tahu.
             'topic' => GuestTokens::topic($order->access_token_hash),

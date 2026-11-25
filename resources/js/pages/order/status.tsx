@@ -1,5 +1,6 @@
 import { Head, Link } from "@inertiajs/react";
 import { CheckIcon, ClockIcon, CoffeeIcon, SearchXIcon, XCircleIcon } from "lucide-react";
+import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 
 import { Brand } from "@/components/brand";
@@ -42,11 +43,21 @@ type GuestOrder = {
   payOnDelivery?: boolean;
   locationNote?: string | null;
   qrisImageUrl?: string | null;
+  /** QRIS dengan nominal pesanan sudah terisi (dibuat dari QRIS statis outlet). */
+  qrisPayload?: string | null;
   lines: OrderLine[];
   /** Permintaan di luar menu: harganya diisi kasir dulu, baru bisa dibayar. */
   customRequest?: CustomRequest | null;
   topic: string;
 };
+
+/** Gambar QR (GIF data URL) dari isi QRIS: tampil dan bisa disimpan ke galeri. */
+function qrDataUrl(payload: string) {
+  const qr = qrcode(0, "M");
+  qr.addData(payload);
+  qr.make();
+  return qr.createDataURL(8, 4);
+}
 
 const STEPS: { status: OrderStatus[]; label: string }[] = [
   { status: ["queued", "paid"], label: "Diterima" },
@@ -136,16 +147,29 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
                 Kasir sedang menghitung harga permintaanmu (“{order.customRequest?.text}”). Total final dan cara bayar muncul di sini begitu harganya diisi; tunggu
                 sebentar, halaman ini berubah sendiri.
               </p>
-            ) : order.qrisImageUrl ? (
+            ) : order.qrisPayload || order.qrisImageUrl ? (
               <div className="flex flex-col items-center gap-3 rounded-2xl border bg-white p-4 text-center text-black">
-                <p className="text-sm font-medium">Scan QRIS Sudaya lalu bayar tepat</p>
+                <p className="text-sm font-medium">{order.qrisPayload ? "Scan QRIS Sudaya, nominal sudah terisi" : "Scan QRIS Sudaya lalu bayar tepat"}</p>
                 <p className="text-2xl font-bold tabular-nums" data-testid="qris-amount">
                   {formatRupiah(order.total)}
                 </p>
-                <img src={order.qrisImageUrl} alt="QRIS pembayaran Sudaya" className="w-full max-w-64 rounded-lg" />
-                <a href={order.qrisImageUrl} download target="_blank" rel="noopener" className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}>
-                  Simpan gambar QRIS
-                </a>
+                {(() => {
+                  const src = order.qrisPayload ? qrDataUrl(order.qrisPayload) : order.qrisImageUrl!;
+                  return (
+                    <>
+                      <img src={src} alt="QRIS pembayaran Sudaya" className="w-full max-w-64 rounded-lg" data-testid={order.qrisPayload ? "qris-dynamic" : "qris-static"} />
+                      <a
+                        href={src}
+                        download={`qris-sudaya-${order.reference}${order.qrisPayload ? ".gif" : ""}`}
+                        target="_blank"
+                        rel="noopener"
+                        className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+                      >
+                        Simpan gambar QRIS
+                      </a>
+                    </>
+                  );
+                })()}
                 <p className="text-xs text-neutral-600">
                   Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri.
                   Kode pesanan <span className="font-mono font-semibold">{order.reference}</span>.
