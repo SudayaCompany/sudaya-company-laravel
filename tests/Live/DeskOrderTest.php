@@ -8,6 +8,7 @@ use App\Services\Cash\CashSessions;
 use App\Services\Catalog\CatalogAdmin;
 use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
+use App\Services\Customers\CustomerInsights;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\Qris;
@@ -206,8 +207,20 @@ class DeskOrderTest extends LiveTestCase
         $this->assertEquals(['method' => 'cash', 'amount' => 40_000, 'tendered' => 50_000, 'change' => 10_000, 'payOnDelivery' => true], json_decode($audit, true));
         $this->assertTrue(app(OrderWorkflow::class)->confirmCash($this->actor('cashierA'), ['orderId' => $order['orderId'], 'tenderedAmount' => 50_000], $this->audit())['alreadyPaid']);
 
+        $engine = app(OrderEngine::class);
+        $this->expectAccess('conflict', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 5, null), '/setelah pesanan selesai/');
         $this->move($order['orderId'], 'ready', 'completed');
         $this->assertSame('completed', DB::table('orders')->where('id', $order['orderId'])->value('status'));
+
+        // Ulasan pelanggan: hanya pemegang token, bintang 1–5, sekali per pesanan.
+        $this->expectAccess('not_found', fn () => $engine->submitFeedback($order['orderId'], 'token-salah', 5, null));
+        $this->expectAccess('invalid', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 6, null), '/bintang 1 sampai 5/');
+        $this->expectAccess('invalid', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 4, str_repeat('a', 501)), '/500 karakter/');
+        $engine->submitFeedback($order['orderId'], $order['accessToken'], '4', '  Kopinya enak  ');
+        $this->assertSame(['rating' => 4, 'comment' => 'Kopinya enak'], $engine->guestOrder($order['orderId'], $order['accessToken'])['feedback']);
+        $this->expectAccess('conflict', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 1, 'ganti'), '/sudah dikirim/');
+        $list = app(CustomerInsights::class)->list($this->actor('ownerA'), ['id' => static::$fixture['A']['outletId']], null)['feedback'];
+        $this->assertSame([1, 4.0, 4, 'Kopinya enak'], [$list['count'], $list['average'], $list['recent'][0]['rating'], $list['recent'][0]['comment']]);
     }
 
     public function test_batal_sebelum_dibayar_mengembalikan_stok_dan_stok_kurang_ditolak(): void

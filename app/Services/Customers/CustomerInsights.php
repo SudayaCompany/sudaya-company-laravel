@@ -81,6 +81,29 @@ final class CustomerInsights
             'customers' => $customers->map(fn ($c) => array_diff_key($c, ['phone' => 1]) + ['phoneFull' => $c['phone']])->all(),
             'pointValue' => self::POINT_VALUE,
             'tiers' => self::TIERS,
+            'feedback' => $this->feedback($actor, $outlet),
+        ];
+    }
+
+    /** Ulasan pelanggan dari halaman status pesanan: rata-rata semua ulasan + 50 terbaru. */
+    private function feedback(User $actor, array $outlet): array
+    {
+        $rated = fn () => DB::table('orders')->where('company_id', $actor->company_id)->where('outlet_id', $outlet['id'])->whereNotNull('feedback_rating');
+        $stats = $rated()->selectRaw('count(*) as n, avg(feedback_rating) as avg')->first();
+
+        return [
+            'count' => (int) $stats->n,
+            'average' => $stats->avg === null ? null : round((float) $stats->avg, 1),
+            'recent' => $rated()->orderByDesc('feedback_at')->limit(50)
+                ->get(['id', 'order_number', 'customer_name', 'feedback_rating', 'feedback_comment', 'feedback_at'])
+                ->map(fn ($r) => [
+                    'id' => $r->id,
+                    'orderNumber' => $r->order_number,
+                    'name' => $r->customer_name ?? 'Tanpa nama',
+                    'rating' => (int) $r->feedback_rating,
+                    'comment' => $r->feedback_comment,
+                    'at' => date(DATE_ATOM, strtotime($r->feedback_at)),
+                ])->all(),
         ];
     }
 

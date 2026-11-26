@@ -1,5 +1,5 @@
 import { Head, router } from "@inertiajs/react";
-import { EyeIcon, SearchIcon, UsersRoundIcon } from "lucide-react";
+import { EyeIcon, SearchIcon, StarIcon, UsersRoundIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { EmptyState } from "@/components/empty-state";
@@ -28,11 +28,13 @@ type Props = {
   q: string | null;
   summary: { customers: number; repeat: number; spending: number };
   customers: Customer[];
+  feedback: { count: number; average: number | null; recent: Feedback[] };
 };
+type Feedback = { id: string; orderNumber: string | null; name: string; rating: number; comment: string | null; at: string };
 
 // Poin dan tier (Rp10.000 = 1 poin) masih dihitung server (CustomerInsights) tetapi
 // disembunyikan sampai aturan poin diputuskan owner (keputusan 12 November 2026).
-export default function CustomersPage({ outlets, outlet, q, summary, customers }: Props) {
+export default function CustomersPage({ outlets, outlet, q, summary, customers, feedback }: Props) {
   const [search, setSearch] = useState(q ?? "");
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const date = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: outlet.timezone });
@@ -113,6 +115,37 @@ export default function CustomersPage({ outlets, outlet, q, summary, customers }
         </ul>
       )}
       <p className="text-xs text-muted-foreground">Dihitung ulang otomatis; pesanan yang dibatalkan atau direfund tidak dihitung.</p>
+
+      <section className="flex flex-col gap-3" aria-labelledby="feedback-title">
+        <h2 id="feedback-title" className="text-lg font-semibold">
+          Ulasan pelanggan
+          {feedback.average !== null ? (
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              rata-rata {feedback.average.toLocaleString("id-ID")} / 5 dari {feedback.count.toLocaleString("id-ID")} ulasan
+            </span>
+          ) : null}
+        </h2>
+        {feedback.recent.length === 0 ? (
+          <EmptyState icon={StarIcon} title="Belum ada ulasan" description="Pelanggan bisa memberi ulasan dari halaman status setelah pesanan selesai." />
+        ) : (
+          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {feedback.recent.map((f) => (
+              <li key={f.id} className="flex flex-col gap-1.5 rounded-xl border bg-card p-4 text-sm">
+                <p className="flex gap-0.5" aria-label={`${f.rating} dari 5 bintang`}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <StarIcon key={n} aria-hidden className={`size-4 ${n <= f.rating ? "fill-brand text-brand" : "text-muted-foreground"}`} />
+                  ))}
+                </p>
+                {f.comment ? <p className="break-words">“{f.comment}”</p> : null}
+                <p className="text-xs text-muted-foreground">
+                  {f.name}
+                  {f.orderNumber ? ` · ${f.orderNumber}` : ""} · {date.format(new Date(f.at))}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </AdminLayout>
   );
 }

@@ -60,6 +60,7 @@ Route::post('/order/quote', [OrderController::class, 'quote']);
 Route::post('/order/checkout', CheckoutController::class);
 Route::get('/order/status/{order}', OrderStatusController::class);
 Route::get('/order/status/{order}/invoice', [OrderStatusController::class, 'invoice']);
+Route::post('/order/status/{order}/feedback', [OrderStatusController::class, 'feedback']);
 Route::get('/kiosk', [OrderController::class, 'kiosk']);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
