@@ -12,7 +12,7 @@ use Inertia\Response;
 
 class PosOrderController
 {
-    private const VIEWS = ['pending' => 'pending_payment', 'active' => 'active', 'paid' => 'paid', 'today' => null];
+    private const VIEWS = ['pending' => 'pending_payment', 'active' => 'active', 'done' => 'completed', 'paid' => 'paid', 'today' => null];
 
     /** Area tampilan: 'pos' (layout kasir) atau 'admin' (sidebar admin, mis. untuk Owner). */
     protected const AREA = 'pos';

@@ -189,14 +189,14 @@ function Tables({ outlet, tables }: { outlet: Outlet; tables: Table[] }) {
             aria-label="Nama meja baru"
             className="uppercase"
           />
-          <label className="flex shrink-0 items-center gap-2 text-sm">
-            <Switch checked={isMeeting} onCheckedChange={setIsMeeting} aria-label="Meja rapat" />
-            Meja rapat
-          </label>
+          <KindPicker isMeeting={isMeeting} onChange={setIsMeeting} label="Jenis meja baru" />
           <Button type="submit" disabled={pending || numbers.trim() === ""}>
             {pending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Tambah meja
           </Button>
         </form>
+        <p className="-mt-2 text-xs text-muted-foreground">
+          <strong>Personal</strong>: pelanggan bayar saat pesan/diantar. <strong>Rapat</strong>: pesanan langsung diproses, invoice terbit, dibayar setelah rapat.
+        </p>
 
         {tables.length === 0 ? (
           <EmptyState icon={TableIcon} title="Belum ada meja" description="Tambahkan nomor meja sesuai QR yang akan dicetak." />
@@ -221,35 +221,26 @@ function TableRow({ table, outletCode }: { table: Table; outletCode: string }) {
   const setActive = (isActive: boolean) => router.patch(`/admin/outlet-tables/${table.id}`, { isActive }, options);
   const setMeeting = (isMeeting: boolean) => router.patch(`/admin/outlet-tables/${table.id}`, { isMeeting }, options);
   return (
-    <li className={cn("flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2", !table.isActive && "bg-muted/50 text-muted-foreground")}>
-      <div className="flex min-w-0 flex-col items-start gap-1">
-        <a href={`/order?outlet=${encodeURIComponent(outletCode)}&table=${encodeURIComponent(table.number)}`} target="_blank" rel="noopener" className="font-mono font-medium break-all hover:underline">
+    <li className={cn("flex flex-col gap-2 rounded-lg border p-2", !table.isActive && "bg-muted/50 text-muted-foreground")}>
+      <div className="flex items-center justify-between gap-1">
+        <a href={`/order?outlet=${encodeURIComponent(outletCode)}&table=${encodeURIComponent(table.number)}`} target="_blank" rel="noopener" className="min-w-0 font-mono font-medium break-all hover:underline">
           {table.number}
         </a>
-        {/* Ketuk untuk mengganti jenis meja: personal ↔ rapat. */}
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => setMeeting(!table.isMeeting)}
-          title={table.isMeeting ? "Jadikan meja personal" : "Jadikan meja rapat"}
-          className={cn(
-            "min-h-6 rounded-full px-2 text-xs font-medium",
-            table.isMeeting ? "bg-espresso text-white" : "border text-muted-foreground hover:border-foreground",
-          )}
-        >
-          {table.isMeeting ? "Rapat" : "Personal"}
-        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <TableMenu table={table} />
+        </div>
       </div>
-      <div className="ml-auto flex items-center gap-0.5">
-        <TableMenu table={table} />
-      </div>
+      <KindPicker isMeeting={table.isMeeting} onChange={(v) => v !== table.isMeeting && setMeeting(v)} disabled={pending} label={`Jenis meja ${table.number}`} />
       {/* Menonaktifkan meja langsung menolak pesanan dari QR meja itu, jadi dikonfirmasi; mengaktifkan tidak. */}
-      <Switch
-        checked={table.isActive}
-        disabled={pending}
-        onCheckedChange={(isActive) => (isActive ? setActive(true) : setConfirming(true))}
-        aria-label={`${table.isActive ? "Nonaktifkan" : "Aktifkan"} meja ${table.number}`}
-      />
+      <label className="flex items-center gap-2 text-xs">
+        <Switch
+          checked={table.isActive}
+          disabled={pending}
+          onCheckedChange={(isActive) => (isActive ? setActive(true) : setConfirming(true))}
+          aria-label={`${table.isActive ? "Nonaktifkan" : "Aktifkan"} meja ${table.number}`}
+        />
+        {table.isActive ? "Aktif, QR menerima pesanan" : "Nonaktif, QR ditolak"}
+      </label>
       <ConfirmAction
         open={confirming}
         onOpenChange={setConfirming}
@@ -259,6 +250,29 @@ function TableRow({ table, outletCode }: { table: Table; outletCode: string }) {
         onConfirm={() => setActive(false)}
       />
     </li>
+  );
+}
+
+/** Pilihan jenis meja yang jelas: Personal atau Rapat. */
+function KindPicker({ isMeeting, onChange, disabled, label }: { isMeeting: boolean; onChange: (isMeeting: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex shrink-0 self-start rounded-full border p-0.5 text-sm sm:self-center">
+      {[false, true].map((meeting) => (
+        <button
+          key={String(meeting)}
+          type="button"
+          disabled={disabled}
+          aria-pressed={isMeeting === meeting}
+          onClick={() => onChange(meeting)}
+          className={cn(
+            "min-h-8 rounded-full px-3 font-medium",
+            isMeeting === meeting ? "bg-espresso text-espresso-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {meeting ? "Rapat" : "Personal"}
+        </button>
+      ))}
+    </div>
   );
 }
 

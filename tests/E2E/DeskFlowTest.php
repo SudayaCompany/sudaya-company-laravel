@@ -109,6 +109,28 @@ class DeskFlowTest extends ServerTestCase
         $this->assertSame(403, $this->login($this->f('cashier'))->get("/admin/outlets/{$outletId}")->getStatusCode());
     }
 
+    public function test_kasir_terima_qris_di_kasir(): void
+    {
+        $cashier = $this->login($this->f('cashier'));
+        $this->assertTrue(Browser::page($cashier->get('/pos'))['props']['qrisEnabled']);
+        $created = $cashier->json('/pos/orders', ['outletId' => $this->f('A')['outletId'], 'checkout' => [
+            'idempotencyKey' => (string) Str::uuid(), 'type' => 'takeaway', 'paymentMethod' => 'qris',
+            'lines' => [['productId' => $this->f('latte'), 'modifierIds' => [], 'quantity' => 1]],
+        ], 'tenderedAmount' => null]);
+        $body = json_decode((string) $created->getBody(), true);
+        $this->assertSame([201, null], [$created->getStatusCode(), $body['orderNumber']], (string) $created->getBody());
+        // QR bernominal untuk ditunjukkan ke pelanggan (tag 54 = 24000).
+        $this->assertStringContainsString('540524000', $body['qris']['payload']);
+
+        $paid = $cashier->json("/pos/orders/{$body['orderId']}/confirm-qris", []);
+        $result = json_decode((string) $paid->getBody(), true);
+        $this->assertTrue($result['ok'], (string) $paid->getBody());
+        $this->assertNotNull($result['orderNumber']);
+        $payment = DB::table('payments')->where('order_id', $body['orderId'])->where('status', 'paid')->first();
+        // QRIS tidak masuk laci kas.
+        $this->assertSame(['qris', null], [$payment->method, $payment->cash_session_id]);
+    }
+
     public function test_pesan_qris_dari_meja_dikonfirmasi_barista(): void
     {
         $guest = $this->browser();

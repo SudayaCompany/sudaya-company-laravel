@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Pos;
 use App\Services\Audit\AuditContext;
 use App\Services\Orders\OrderWorkflow;
 use App\Support\Money;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -29,9 +30,13 @@ class OrderActionController
     }
 
     /** QRIS statis outlet: kasir menekan setelah dana terlihat masuk di aplikasi bank/QRIS. */
-    public function confirmQris(Request $request, string $order): RedirectResponse
+    public function confirmQris(Request $request, string $order): RedirectResponse|JsonResponse
     {
         $paid = $this->workflow->confirmQris($request->user(), ['orderId' => $order], AuditContext::fromRequest($request));
+        if ($request->expectsJson()) {
+            // Terminal kasir (dialog QRIS) membaca nomor antrean langsung dari respons.
+            return response()->json(['ok' => true, 'orderNumber' => $paid['orderNumber']])->header('Cache-Control', 'no-store');
+        }
         Inertia::flash('success', $paid['alreadyPaid'] ? "Sudah lunas sebelumnya ({$paid['orderNumber']})." : "Pembayaran QRIS dikonfirmasi. Nomor antrean {$paid['orderNumber']}.");
 
         return back();

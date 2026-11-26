@@ -5,14 +5,17 @@ namespace App\Http\Controllers\Pos;
 use App\Exceptions\AccessException;
 use App\Services\Audit\AuditContext;
 use App\Services\Cash\CashSessions;
+use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\Storefront;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
+use App\Services\Orders\Qris;
 use App\Support\Access\AccessScope;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -34,6 +37,7 @@ class PosController
             'products' => $menu['products'] ?? [],
             'canConfirmCash' => $request->user()->can('payment.confirm_cash', AccessScope::outlet($outlet['id'])),
             'cashSessionOpen' => CashSessions::hasOpen($outlet['id']),
+            'qrisEnabled' => DB::table('outlets')->where('id', $outlet['id'])->whereNotNull('qris_image_path')->exists(),
         ]);
     }
 
@@ -59,6 +63,7 @@ class PosController
             'orderNumber' => null,
             'change' => null,
             'warning' => null,
+            'qris' => null,
         ];
         $tendered = $request->input('tenderedAmount');
         if ($tendered !== null && $request->user()->can('payment.confirm_cash', AccessScope::outlet($outletId))) {
@@ -76,11 +81,32 @@ class PosController
                 }
             }
         }
+        // QRIS di kasir: tampilkan QR bernominal ke pelanggan; kasir konfirmasi setelah dana masuk.
+        if ($request->input('checkout.paymentMethod') === 'qris') {
+            $placed['qris'] = $this->qris($created['orderId'], $created['total']);
+        }
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, ...$placed], $created['replayed'] ? 200 : 201)->header('Cache-Control', 'no-store');
         }
         Inertia::flash('placed', $placed);
 
         return back();
+    }
+
+    /** @return array{payload: ?string, imageUrl: ?string}|null */
+    private function qris(string $orderId, int $total): ?array
+    {
+        $row = DB::selectOne(
+            "select o.qris_image_path, o.qris_payload from orders r join outlets o on o.id = r.outlet_id where r.id = ? and r.payment_status <> 'paid'",
+            [$orderId],
+        );
+        if ($row === null || $row->qris_image_path === null) {
+            return null;
+        }
+
+        return [
+            'payload' => $row->qris_payload !== null && $total > 0 ? Qris::withAmount($row->qris_payload, $total) : null,
+            'imageUrl' => MenuImages::url($row->qris_image_path),
+        ];
     }
 }

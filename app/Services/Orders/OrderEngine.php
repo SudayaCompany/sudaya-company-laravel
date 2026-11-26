@@ -478,6 +478,7 @@ final class OrderEngine
             ->whereRaw('(orders.created_at at time zone ?)::date = ?::date', [$outlet['timezone'], $params['date'] ?? $today])
             ->when($params['status'] === 'pending_payment', fn ($q) => $q->where('orders.status', 'pending_payment'))
             ->when($params['status'] === 'active', fn ($q) => $q->whereIn('orders.status', OrderFlow::ACTIVE_QUEUE))
+            ->when($params['status'] === 'completed', fn ($q) => $q->where('orders.status', 'completed'))
             // Transaksi lunas hari ini, termasuk yang kemudian di-refund (tetap tercatat).
             ->when($params['status'] === 'paid', fn ($q) => $q->whereIn('orders.payment_status', ['paid', 'refunded']))
             ->when(($params['q'] ?? null) !== null, function ($q) use ($params) {

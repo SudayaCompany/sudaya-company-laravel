@@ -31,7 +31,7 @@ type Props = {
   area?: Area;
   outlet: { id: string; name: string; timezone: string };
   outlets: { id: string; name: string }[];
-  view: "pending" | "active" | "paid" | "today";
+  view: "pending" | "active" | "done" | "paid" | "today";
   topic: string;
   q: string | null;
   list: { rows: Row[]; total: number; page: number; pageCount: number };
@@ -40,6 +40,7 @@ type Props = {
 const VIEWS = [
   { id: "pending", label: "Menunggu bayar" },
   { id: "active", label: "Diproses" },
+  { id: "done", label: "Selesai" },
   { id: "paid", label: "Lunas" },
   { id: "today", label: "Semua hari ini" },
 ] as const;

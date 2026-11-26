@@ -133,14 +133,18 @@ export default function ReceiptPage({ order }: { order: StaffOrder }) {
               <span>Metode</span>
               <span>{payment.method === "cash" ? "Tunai" : payment.method.toUpperCase()}</span>
             </div>
-            <div className="flex justify-between">
-              <span>Diterima</span>
-              <span>{formatRupiah(payment.tenderedAmount ?? payment.amount)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Kembali</span>
-              <span>{formatRupiah(payment.changeAmount ?? 0)}</span>
-            </div>
+            {payment.method === "cash" ? (
+              <>
+                <div className="flex justify-between">
+                  <span>Diterima</span>
+                  <span>{formatRupiah(payment.tenderedAmount ?? payment.amount)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Kembali</span>
+                  <span>{formatRupiah(payment.changeAmount ?? 0)}</span>
+                </div>
+              </>
+            ) : null}
           </>
         ) : refunded ? (
           <p className="mt-1 text-center font-bold">*** DIREFUND ***</p>
