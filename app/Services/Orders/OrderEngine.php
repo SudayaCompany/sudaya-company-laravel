@@ -472,11 +472,22 @@ final class OrderEngine
             throw AccessException::forbidden();
         }
         $today = CarbonImmutable::now($outlet['timezone'])->toDateString();
-        $query = DB::table('orders')
+        $day = DB::table('orders')
             ->where('orders.outlet_id', $outlet['id'])
             ->where('orders.company_id', $actor->company_id)
-            ->whereRaw('(orders.created_at at time zone ?)::date = ?::date', [$outlet['timezone'], $params['date'] ?? $today])
+            ->whereRaw('(orders.created_at at time zone ?)::date = ?::date', [$outlet['timezone'], $params['date'] ?? $today]);
+        // Jumlah per tab, dengan kunci yang sama dengan view di halaman POS.
+        $counts = (clone $day)->selectRaw(
+            "count(*) filter (where payment_status = 'pending' and status not in ('cancelled', 'draft')) as pending,
+             count(*) filter (where status in ('queued', 'preparing', 'ready')) as active,
+             count(*) filter (where status = 'completed') as done,
+             count(*) filter (where payment_status in ('paid', 'refunded')) as paid,
+             count(*) as today"
+        )->first();
+        $query = (clone $day)
             ->when($params['status'] === 'pending_payment', fn ($q) => $q->where('orders.status', 'pending_payment'))
+            // Semua yang belum dibayar, termasuk meja rapat yang sudah diproses/selesai.
+            ->when($params['status'] === 'unpaid', fn ($q) => $q->where('orders.payment_status', 'pending')->whereNotIn('orders.status', ['cancelled', 'draft']))
             ->when($params['status'] === 'active', fn ($q) => $q->whereIn('orders.status', OrderFlow::ACTIVE_QUEUE))
             ->when($params['status'] === 'completed', fn ($q) => $q->where('orders.status', 'completed'))
             // Transaksi lunas hari ini, termasuk yang kemudian di-refund (tetap tercatat).
@@ -513,6 +524,7 @@ final class OrderEngine
             'total' => $total,
             'page' => $page,
             'pageCount' => $pageCount,
+            'counts' => array_map('intval', (array) $counts),
         ];
     }
 

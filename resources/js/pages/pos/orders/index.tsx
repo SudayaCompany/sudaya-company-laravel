@@ -3,7 +3,7 @@ import { ChevronLeftIcon, ChevronRightIcon, ReceiptTextIcon } from "lucide-react
 
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/orders/live-refresh";
-import { OrderStatusBadges } from "@/components/orders/order-parts";
+import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/order-parts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -34,15 +34,17 @@ type Props = {
   view: "pending" | "active" | "done" | "paid" | "today";
   topic: string;
   q: string | null;
-  list: { rows: Row[]; total: number; page: number; pageCount: number };
+  date: string;
+  today: string;
+  list: { rows: Row[]; total: number; page: number; pageCount: number; counts: Record<Props["view"], number> };
 };
 
 const VIEWS = [
-  { id: "pending", label: "Menunggu bayar" },
+  { id: "pending", label: "Belum bayar" },
   { id: "active", label: "Diproses" },
   { id: "done", label: "Selesai" },
   { id: "paid", label: "Lunas" },
-  { id: "today", label: "Semua hari ini" },
+  { id: "today", label: "Semua" },
 ] as const;
 
 function query(params: Record<string, string | number | null | undefined>) {
@@ -52,21 +54,36 @@ function query(params: Record<string, string | number | null | undefined>) {
   return text ? `?${text}` : "";
 }
 
-export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, list, topic }: Props) {
+export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, date, today, list, topic }: Props) {
   const base = `${areaBase(area)}/orders`;
   const time = new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: outlet.timezone });
+  const isToday = date === today;
+  // Hari ini tidak ditulis di URL, supaya tautan lama tetap berarti "hari ini".
+  const dateParam = isToday ? null : date;
+  const dateLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+  const goToDate = (value: string) => router.visit(`${base}${query({ outlet: outlet.id, view, date: value && value !== today ? value : null })}`);
 
   return (
     <AreaPage area={area} outletId={outlet.id} className="max-w-4xl">
       <Head title="Pesanan" />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className={cn("font-semibold", area === "admin" ? "text-2xl tracking-tight" : "text-xl")}>Pesanan hari ini</h1>
-            <p className="text-sm text-muted-foreground">{outlet.name}</p>
+            <h1 className={cn("font-semibold", area === "admin" ? "text-2xl tracking-tight" : "text-xl")}>{isToday ? "Pesanan hari ini" : "Pesanan"}</h1>
+            <p className="text-sm text-muted-foreground">
+              {outlet.name} · {dateLabel}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Input type="date" aria-label="Tanggal pesanan" value={date} max={today} onChange={(e) => goToDate(e.target.value)} className="w-auto bg-background" />
+            {isToday ? null : (
+              <Button variant="outline" onClick={() => goToDate(today)}>
+                Hari ini
+              </Button>
+            )}
           </div>
           <LiveRefresh topic={topic} only={["list"]} />
           {outlets.length > 1 ? (
-            <NativeSelect aria-label="Outlet" value={outlet.id} onChange={(e) => router.visit(`${base}${query({ outlet: e.target.value, view })}`)}>
+            <NativeSelect aria-label="Outlet" value={outlet.id} onChange={(e) => router.visit(`${base}${query({ outlet: e.target.value, view, date: dateParam })}`)}>
               {outlets.map((o) => (
                 <NativeSelectOption key={o.id} value={o.id}>
                   {o.name}
@@ -80,7 +97,7 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
           {VIEWS.map((v) => (
             <Link
               key={v.id}
-              href={`${base}${query({ outlet: outlet.id, view: v.id })}`}
+              href={`${base}${query({ outlet: outlet.id, view: v.id, date: dateParam })}`}
               aria-current={v.id === view ? "page" : undefined}
               className={cn(
                 "flex min-h-10 items-center rounded-full border px-4 text-sm font-medium pointer-coarse:min-h-11",
@@ -88,6 +105,14 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
               )}
             >
               {v.label}
+              <span
+                className={cn(
+                  "ml-1.5 rounded-full px-1.5 text-xs tabular-nums",
+                  v.id === "pending" && list.counts.pending > 0 ? "bg-destructive text-white" : v.id === view ? "bg-white/20" : "bg-muted",
+                )}
+              >
+                {list.counts[v.id]}
+              </span>
             </Link>
           ))}
           <form
@@ -95,7 +120,7 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
             onSubmit={(e) => {
               e.preventDefault();
               const value = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-              router.visit(`${base}${query({ outlet: outlet.id, view, q: value })}`);
+              router.visit(`${base}${query({ outlet: outlet.id, view, q: value, date: dateParam })}`);
             }}
           >
             <Input
@@ -117,29 +142,44 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
           <EmptyState
             icon={ReceiptTextIcon}
             title="Tidak ada pesanan"
-            description={view === "pending" ? "Pesanan self-service yang menunggu pembayaran tampil di sini." : "Belum ada pesanan pada filter ini."}
+            description={view === "pending" ? "Semua pesanan pada tanggal ini sudah dibayar." : "Belum ada pesanan pada filter ini."}
           />
         ) : (
           <ul className="flex flex-col gap-2">
-            {list.rows.map((order) => (
-              <li key={order.id}>
-                <Link
-                  href={`${base}/${order.id}`}
-                  className="flex flex-wrap items-center gap-3 rounded-xl border bg-background p-3 transition-colors hover:border-foreground"
-                >
-                  <span className="w-24 font-mono text-lg font-bold">{order.orderNumber ?? order.reference}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{order.customerName ?? NO_NAME_LABEL}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {CHANNEL_LABELS[order.channel]} · {ORDER_TYPE_LABELS[order.type]}
-                      {order.tableNumber ? ` · Meja ${order.tableNumber}` : ""} · {time.format(new Date(order.createdAt))}
+            {list.rows.map((order) => {
+              const unpaid = order.paymentStatus === "pending" && order.status !== "cancelled";
+              return (
+                <li key={order.id}>
+                  <Link
+                    href={`${base}/${order.id}`}
+                    className={cn(
+                      "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-l-4 bg-background p-3 transition-colors hover:border-foreground",
+                      unpaid ? "border-l-destructive" : order.paymentStatus === "paid" ? "border-l-success" : "border-l-muted-foreground/40",
+                    )}
+                  >
+                    {/* Kapan dipesan: jam besar supaya antrean mudah diurutkan dengan mata. */}
+                    <span className="flex w-16 flex-col">
+                      <span className="text-lg font-bold tabular-nums">{time.format(new Date(order.createdAt))}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{order.orderNumber ?? order.reference}</span>
                     </span>
-                  </span>
-                  <OrderStatusBadges status={order.status} paymentStatus={order.paymentStatus} />
-                  <span className="w-24 text-right font-semibold tabular-nums">{formatRupiah(order.total)}</span>
-                </Link>
-              </li>
-            ))}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{order.customerName ?? NO_NAME_LABEL}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {CHANNEL_LABELS[order.channel]} · {ORDER_TYPE_LABELS[order.type]}
+                        {order.tableNumber ? ` · ${order.tableNumber}` : ""}
+                      </span>
+                    </span>
+                    <span className="flex flex-col items-end gap-1">
+                      <span className="font-semibold tabular-nums">{formatRupiah(order.total)}</span>
+                      <span className="flex flex-wrap justify-end gap-1.5">
+                        {order.status === "pending_payment" ? null : <OrderStatusBadge status={order.status} />}
+                        <PaymentStatusBadge status={order.paymentStatus} />
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
 
@@ -150,12 +190,12 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
             </span>
             <span className="flex gap-2">
               {list.page > 1 ? (
-                <Link href={`${base}${query({ outlet: outlet.id, view, q, page: list.page - 1 })}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link href={`${base}${query({ outlet: outlet.id, view, q, date: dateParam, page: list.page - 1 })}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                   <ChevronLeftIcon /> Sebelumnya
                 </Link>
               ) : null}
               {list.page < list.pageCount ? (
-                <Link href={`${base}${query({ outlet: outlet.id, view, q, page: list.page + 1 })}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link href={`${base}${query({ outlet: outlet.id, view, q, date: dateParam, page: list.page + 1 })}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                   Berikutnya <ChevronRightIcon />
                 </Link>
               ) : null}

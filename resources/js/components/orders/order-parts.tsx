@@ -17,6 +17,7 @@ const STATUS_STYLE: Partial<Record<OrderStatus, string>> = {
 };
 
 const PAYMENT_STYLE: Partial<Record<PaymentStatus, string>> = {
+  pending: "bg-destructive/15 font-semibold text-destructive-strong",
   paid: "bg-success/15 text-success-strong",
   failed: "bg-destructive/10 text-destructive-strong",
   expired: "bg-destructive/10 text-destructive-strong",

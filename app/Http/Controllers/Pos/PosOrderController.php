@@ -6,13 +6,14 @@ use App\Exceptions\AccessException;
 use App\Services\Cash\CashSessions;
 use App\Services\Orders\OrderEngine;
 use App\Support\Access\AccessScope;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PosOrderController
 {
-    private const VIEWS = ['pending' => 'pending_payment', 'active' => 'active', 'done' => 'completed', 'paid' => 'paid', 'today' => null];
+    private const VIEWS = ['pending' => 'unpaid', 'active' => 'active', 'done' => 'completed', 'paid' => 'paid', 'today' => null];
 
     /** Area tampilan: 'pos' (layout kasir) atau 'admin' (sidebar admin, mis. untuk Owner). */
     protected const AREA = 'pos';
@@ -24,6 +25,10 @@ class PosOrderController
         [$outlets, $outlet] = PosOutlet::resolve($this->orders, $request, 'order.view');
         $view = array_key_exists((string) $request->query('view'), self::VIEWS) ? (string) $request->query('view') : 'pending';
         $q = is_string($request->query('q')) && trim($request->query('q')) !== '' ? mb_substr(trim($request->query('q')), 0, 60) : null;
+        $today = CarbonImmutable::now($outlet['timezone'])->toDateString();
+        $date = (string) $request->query('date');
+        // Tanggal tidak sah atau di masa depan → kembali ke hari ini.
+        $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4)) && $date <= $today ? $date : $today;
 
         return Inertia::render('pos/orders/index', [
             'area' => static::AREA,
@@ -31,7 +36,9 @@ class PosOrderController
             'outlets' => array_map(fn ($o) => ['id' => $o['id'], 'name' => $o['name']], $outlets),
             'view' => $view,
             'q' => $q,
-            'list' => $this->orders->list($request->user(), $outlet, ['status' => self::VIEWS[$view], 'q' => $q, 'page' => $request->query('page', 1)]),
+            'date' => $date,
+            'today' => $today,
+            'list' => $this->orders->list($request->user(), $outlet, ['status' => self::VIEWS[$view], 'q' => $q, 'date' => $date, 'page' => $request->query('page', 1)]),
             'topic' => OrderEngine::outletTopic($outlet['id']),
         ]);
     }
