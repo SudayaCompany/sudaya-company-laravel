@@ -36,6 +36,8 @@ const ACTION_LABELS: Record<string, string> = {
   "user.invited": "Staf diundang",
   "user.linked": "Akun staf ditautkan",
   "user.status_changed": "Status akun staf diubah",
+  "user.updated": "Data akun staf diubah",
+  "user.deleted": "Akun staf dihapus",
   "user.recovery_link_created": "Tautan pemulihan dibuat",
   "rbac.role_assigned": "Peran diberikan",
   "rbac.role_revoked": "Peran dicabut",
@@ -44,6 +46,8 @@ const ACTION_LABELS: Record<string, string> = {
   "outlet.updated": "Pengaturan outlet diubah",
   "outlet_table.created": "Meja ditambahkan",
   "outlet_table.status_changed": "Status meja diubah",
+  "outlet_table.renamed": "Nama meja diubah",
+  "outlet_table.deleted": "Meja dihapus",
   "category.created": "Kategori dibuat",
   "category.updated": "Kategori diubah",
   "category.deleted": "Kategori dihapus",
@@ -153,7 +157,6 @@ export default function Audit({ logs }: { logs: Log[] }) {
                       <TableCell className="text-sm">{log.actorName ?? "Sistem"}</TableCell>
                       <TableCell className="text-sm">
                         <span className="block font-medium">{ACTION_LABELS[log.action] ?? log.action}</span>
-                        <span className="block font-mono text-[11px] text-muted-foreground">{log.action}</span>
                       </TableCell>
                       <TableCell className="max-w-md text-xs text-muted-foreground">
                         {[

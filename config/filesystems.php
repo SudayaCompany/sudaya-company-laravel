@@ -33,7 +33,7 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            'serve' => false, // foto absen & bukti stok hanya lewat route berizin
             'throw' => false,
             'report' => false,
         ],

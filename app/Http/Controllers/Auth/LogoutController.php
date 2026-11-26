@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Auth;
 
 use App\Services\Audit\AuditContext;
 use App\Services\Audit\AuditLogger;
-use App\Services\Auth\SupabaseSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -12,7 +11,7 @@ use Inertia\Inertia;
 
 class LogoutController
 {
-    public function __invoke(Request $request, SupabaseSession $session, AuditLogger $audit): RedirectResponse
+    public function __invoke(Request $request, AuditLogger $audit): RedirectResponse
     {
         $user = $request->user();
         if ($user !== null) {
@@ -25,7 +24,6 @@ class LogoutController
             ], AuditContext::fromRequest($request));
         }
 
-        $session->end($request);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

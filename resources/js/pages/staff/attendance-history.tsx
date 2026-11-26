@@ -30,6 +30,7 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
   const day = formatter({ weekday: "long", day: "numeric", month: "long" }, "UTC");
   const clock = (iso: string | null) => (iso ? time.format(new Date(iso)) : "—");
   const openSessions = rows.filter((r) => r.checkOutAt === null);
+  const closedSessions = rows.filter((r) => r.checkOutAt !== null);
 
   return (
     <StaffShell title="Riwayat absen">
@@ -52,7 +53,7 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
         </div>
       </div>
 
-      <CorrectionDialog openSessions={openSessions} clock={clock} day={day} />
+      <CorrectionDialog openSessions={openSessions} closedSessions={closedSessions} clock={clock} day={day} />
 
       {rows.length === 0 ? (
         <EmptyState icon={CalendarClockIcon} title="Belum ada absen di bulan ini" description="Absen masuk dan pulang akan tercatat di sini." />
@@ -78,19 +79,41 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
   );
 }
 
-/** Pengajuan koreksi: lupa absen (masuk + pulang) atau lupa absen pulang. Disetujui Manager/Owner. */
-function CorrectionDialog({ openSessions, clock, day }: { openSessions: Row[]; clock: (iso: string | null) => string; day: Intl.DateTimeFormat }) {
+type Kind = "missing_attendance" | "missing_check_out" | "extra_hours";
+
+/**
+ * Pengajuan koreksi: lupa absen (masuk + pulang), lupa absen pulang, atau tambahan jam kerja
+ * (masih bekerja setelah absen pulang; absen masuk hanya sekali per hari). Disetujui Manager/Owner.
+ */
+function CorrectionDialog({
+  openSessions,
+  closedSessions,
+  clock,
+  day,
+}: {
+  openSessions: Row[];
+  closedSessions: Row[];
+  clock: (iso: string | null) => string;
+  day: Intl.DateTimeFormat;
+}) {
   useInlineFlashError();
-  const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<"missing_attendance" | "missing_check_out">(openSessions.length > 0 ? "missing_check_out" : "missing_attendance");
-  const [attendanceId, setAttendanceId] = useState(openSessions[0]?.id ?? "");
+  // Dari tombol "Ajukan tambahan jam kerja" di halaman Absen: dialog langsung terbuka di jenis itu.
+  const wantsExtra = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("extra") && closedSessions.length > 0;
+  const [open, setOpen] = useState(wantsExtra);
+  const [kind, setKind] = useState<Kind>(wantsExtra ? "extra_hours" : openSessions.length > 0 ? "missing_check_out" : "missing_attendance");
+  const sessions = kind === "extra_hours" ? closedSessions : openSessions;
+  const [attendanceId, setAttendanceId] = useState((wantsExtra ? closedSessions : openSessions)[0]?.id ?? "");
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const missingOut = kind === "missing_check_out";
+  const missingOut = kind !== "missing_attendance";
   const valid = reason.trim().length >= 3 && checkOut !== "" && (missingOut ? attendanceId !== "" : checkIn !== "");
+  const chooseKind = (next: Kind) => {
+    setKind(next);
+    setAttendanceId((next === "extra_hours" ? closedSessions : openSessions)[0]?.id ?? "");
+  };
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -125,25 +148,29 @@ function CorrectionDialog({ openSessions, clock, day }: { openSessions: Row[]; c
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Ajukan koreksi absen</DialogTitle>
-            <DialogDescription>Untuk lupa absen atau GPS bermasalah. Berlaku setelah disetujui Manager atau Owner.</DialogDescription>
+            <DialogDescription>Untuk lupa absen, GPS bermasalah, atau masih bekerja setelah absen pulang. Berlaku setelah disetujui Manager atau Owner.</DialogDescription>
           </DialogHeader>
           <form id="correction-form" className="flex flex-col gap-4" onSubmit={submit}>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="correction-kind">Jenis koreksi</Label>
-              <NativeSelect id="correction-kind" className="w-full" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <NativeSelect id="correction-kind" className="w-full" value={kind} onChange={(e) => chooseKind(e.target.value as Kind)}>
                 <NativeSelectOption value="missing_attendance">Lupa absen (masuk dan pulang)</NativeSelectOption>
                 <NativeSelectOption value="missing_check_out" disabled={openSessions.length === 0}>
                   Lupa absen pulang
+                </NativeSelectOption>
+                <NativeSelectOption value="extra_hours" disabled={closedSessions.length === 0}>
+                  Tambahan jam kerja (masih bekerja setelah absen pulang)
                 </NativeSelectOption>
               </NativeSelect>
             </div>
             {missingOut ? (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="correction-session">Sesi yang belum absen pulang</Label>
+                <Label htmlFor="correction-session">{kind === "extra_hours" ? "Sesi yang diperpanjang" : "Sesi yang belum absen pulang"}</Label>
                 <NativeSelect id="correction-session" className="w-full" value={attendanceId} onChange={(e) => setAttendanceId(e.target.value)}>
-                  {openSessions.map((s) => (
+                  {sessions.map((s) => (
                     <NativeSelectOption key={s.id} value={s.id}>
                       {day.format(new Date(`${s.businessDate}T00:00:00Z`))}, masuk {clock(s.checkInAt)}
+                      {s.checkOutAt ? `, pulang ${clock(s.checkOutAt)}` : ""}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
@@ -155,7 +182,7 @@ function CorrectionDialog({ openSessions, clock, day }: { openSessions: Row[]; c
               </div>
             )}
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="correction-out">Jam pulang</Label>
+              <Label htmlFor="correction-out">{kind === "extra_hours" ? "Jam selesai bekerja" : "Jam pulang"}</Label>
               <Input id="correction-out" type="datetime-local" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} required />
             </div>
             <div className="flex flex-col gap-1.5">

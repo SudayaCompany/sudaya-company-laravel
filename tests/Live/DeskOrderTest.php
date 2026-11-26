@@ -10,10 +10,12 @@ use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
+use App\Services\Orders\Qris;
 use App\Services\Outlets\OutletSettings;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Unit\QrisTest;
 
 /**
  * Pesanan meja kantor. 10 November 2026: QR meja → nama, lantai, bagian → antar ke meja atau ambil
@@ -130,7 +132,7 @@ class DeskOrderTest extends LiveTestCase
         $outletId = static::$fixture['A']['outletId'];
         $this->expectAccess('forbidden', fn () => $settings->updateOrdering($this->actor('cashierA'), $outletId, [], $this->qrisFile(), $this->audit()));
 
-        $this->assertSame(['qris' => true], $settings->updateOrdering($this->actor('superA'), $outletId, [], $this->qrisFile(), $this->audit()));
+        $this->assertSame(['qris' => true, 'autoAmount' => false], $settings->updateOrdering($this->actor('superA'), $outletId, [], $this->qrisFile(), $this->audit()), 'kode tidak terbaca: QRIS tetap aktif tanpa nominal otomatis');
         $path = DB::table('outlets')->where('id', $outletId)->value('qris_image_path');
         $this->assertArrayHasKey($path, self::$stored);
         $page = $settings->get($this->actor('superA'), $outletId)['outlet'];
@@ -138,7 +140,14 @@ class DeskOrderTest extends LiveTestCase
         $this->assertStringContainsString(rawurlencode(basename($path)), (string) $page['qrisImageUrl']);
 
         // Ganti gambar: file lama dihapus dari Storage; biaya antar tidak lagi tersimpan.
-        $settings->updateOrdering($this->actor('superA'), $outletId, ['deliveryFee' => '3000'], $this->qrisFile(), $this->audit());
+        // Kode QR yang bukan QRIS ditolak tanpa mengubah apa pun.
+        $this->expectAccess('invalid', fn () => $settings->updateOrdering($this->actor('superA'), $outletId, ['qrisPayload' => 'https://contoh.test'], $this->qrisFile(), $this->audit()));
+        $this->assertSame($path, DB::table('outlets')->where('id', $outletId)->value('qris_image_path'));
+
+        // Ganti gambar dengan kode QRIS terbaca: nominal otomatis aktif; biaya antar tidak lagi tersimpan.
+        $result = $settings->updateOrdering($this->actor('superA'), $outletId, ['deliveryFee' => '3000', 'qrisPayload' => QrisTest::staticQris()], $this->qrisFile(), $this->audit());
+        $this->assertSame(['qris' => true, 'autoAmount' => true], $result);
+        $this->assertTrue($settings->get($this->actor('superA'), $outletId)['outlet']['qrisAutoAmount']);
         $this->assertArrayNotHasKey($path, self::$stored);
         $this->assertSame(0, (int) DB::table('outlets')->where('id', $outletId)->value('delivery_fee'));
         $this->assertSame(2, $this->ctx()->countAudit(static::$fixture['A']['id'], 'outlet.ordering_updated', $outletId));
@@ -162,7 +171,7 @@ class DeskOrderTest extends LiveTestCase
         $this->assertSame($before - 2, $this->stock(), 'stok dipotong saat masuk antrean');
         $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'order.queued', $order['orderId']));
 
-        // Tidak pernah kedaluwarsa otomatis (fungsi pg_cron yang sama).
+        // Tidak pernah kedaluwarsa otomatis (fungsi kedaluwarsa yang sama).
         $this->assertSame(0, (int) DB::selectOne('select public.expire_pending_orders(200, ?::uuid) as n', [$order['orderId']])->n);
 
         $board = app(OrderEngine::class)->kdsBoard($this->actor('cashierA'), ['id' => static::$fixture['A']['outletId']]);
@@ -240,7 +249,10 @@ class DeskOrderTest extends LiveTestCase
         $this->assertSame('less sugar, less ice', DB::table('order_items')->where('order_id', $order['orderId'])->value('notes'));
         $board = app(OrderEngine::class)->kdsBoard($this->actor('cashierA'), ['id' => static::$fixture['A']['outletId']]);
         $this->assertNull(collect($board)->firstWhere('id', $order['orderId']), 'QRIS belum dikonfirmasi tidak masuk layar barista');
-        $this->assertNotNull(app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken'])['qrisImageUrl']);
+        $guest = app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken']);
+        $this->assertNotNull($guest['qrisImageUrl']);
+        $this->assertStringContainsString('5303360540550000', (string) $guest['qrisPayload'], 'QR pelanggan berisi nominal 50.000');
+        $this->assertSame($guest['qrisPayload'], Qris::normalize($guest['qrisPayload']), 'CRC QR pelanggan sah');
 
         // Barista kini boleh mengonfirmasi QRIS (cek dana di aplikasi QRIS outlet).
         $paid = app(OrderWorkflow::class)->confirmQris($this->actor('cashierA'), ['orderId' => $order['orderId']], $this->audit());
@@ -251,7 +263,9 @@ class DeskOrderTest extends LiveTestCase
         $this->assertSame($expected, CashSessions::totals(DB::table('cash_sessions')->where('id', $sessionId)->first())['expected'], 'QRIS tidak menambah saldo laci');
         $audit = DB::table('audit_logs')->where('company_id', static::$fixture['A']['id'])->where('action', 'payment.confirmed')->where('entity_id', $order['orderId'])->value('after');
         $this->assertEquals(['method' => 'qris', 'amount' => 50_000, 'manualConfirmation' => true], json_decode($audit, true));
-        $this->assertNull(app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken'])['qrisImageUrl'], 'QRIS hilang setelah lunas');
+        $paidGuest = app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken']);
+        $this->assertNull($paidGuest['qrisImageUrl'], 'QRIS hilang setelah lunas');
+        $this->assertNull($paidGuest['qrisPayload']);
 
         // Ambil di counter + tunai: tetap bayar di kasir dulu (tidak masuk antrean sebelum lunas).
         $pickup = $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash']);

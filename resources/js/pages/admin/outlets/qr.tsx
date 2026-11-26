@@ -1,11 +1,12 @@
 import { Head, Link } from "@inertiajs/react";
 import { ArrowLeftIcon, PrinterIcon, TableIcon } from "lucide-react";
 import qrcode from "qrcode-generator";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { Brand } from "@/components/brand";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type Props = {
   outlet: { id: string; code: string; name: string };
@@ -45,6 +46,16 @@ export default function OutletQr({ outlet, tables }: Props) {
   // QR berisi alamat web yang sedang dibuka: cetak dari domain HTTPS resmi, bukan dari laptop/localhost.
   const origin = window.location.origin;
   const notPublic = !origin.startsWith("https://");
+  // Pilih QR yang dicetak; yang tidak dipilih disembunyikan saat print.
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(tables.map((t) => t.id)));
+  const allPicked = picked.size === tables.length;
+  const toggle = (id: string, on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6 print:max-w-none print:p-0">
       <Head title={`QR meja ${outlet.name}`} />
@@ -56,9 +67,18 @@ export default function OutletQr({ outlet, tables }: Props) {
           <ArrowLeftIcon className="size-4" aria-hidden /> {outlet.name}
         </Link>
         {tables.length > 0 ? (
-          <Button onClick={() => window.print()}>
-            <PrinterIcon aria-hidden /> Cetak {tables.length} QR
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex min-h-10 items-center gap-2 text-sm">
+              <Checkbox
+                checked={allPicked}
+                onCheckedChange={() => setPicked(allPicked ? new Set() : new Set(tables.map((t) => t.id)))}
+              />
+              Pilih semua
+            </label>
+            <Button onClick={() => window.print()} disabled={picked.size === 0}>
+              <PrinterIcon aria-hidden /> Cetak {picked.size} QR
+            </Button>
+          </div>
         ) : null}
       </header>
       <div className="print:hidden">
@@ -83,15 +103,21 @@ export default function OutletQr({ outlet, tables }: Props) {
             <li
               key={table.id}
               data-url={tableUrl(outlet.code, table.number)}
-              className="flex break-inside-avoid flex-col items-center gap-3 overflow-hidden rounded-3xl border-2 border-black bg-white pb-5 text-center text-black"
+              className={`relative flex break-inside-avoid flex-col items-center gap-3 overflow-hidden rounded-3xl border-2 border-black bg-white pb-5 text-center text-black ${picked.has(table.id) ? "" : "opacity-40 print:hidden"}`}
             >
+              <Checkbox
+                checked={picked.has(table.id)}
+                onCheckedChange={(checked) => toggle(table.id, checked === true)}
+                aria-label={`Cetak QR ${table.number}`}
+                className="absolute top-3 left-3 border-white bg-white print:hidden"
+              />
               {/* Stiker meja (keputusan owner 12 November 2026): pindai → pesan → diantar ke meja. */}
               <div className="flex w-full flex-col items-center gap-1 bg-black px-4 py-3 text-white [-webkit-print-color-adjust:exact] [print-color-adjust:exact]">
                 <Brand tone="light" className="text-xl" />
                 <p className="text-[11px] tracking-[0.2em] uppercase">{outlet.name}</p>
               </div>
               <p className="text-sm font-semibold tracking-wide uppercase">Pesan dari meja</p>
-              <p className="-mt-2 text-5xl font-black">Meja {table.number}</p>
+              <p className="-mt-2 text-5xl font-black">{table.number}</p>
               <QrCode value={tableUrl(outlet.code, table.number)} label={`QR pesan meja ${table.number}`} />
               <ol className="grid w-full grid-cols-3 gap-2 px-4 text-[11px] leading-tight font-medium">
                 <li className="flex flex-col items-center gap-1">

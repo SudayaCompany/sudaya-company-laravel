@@ -2,12 +2,11 @@
 
 namespace Tests\E2E;
 
-use App\Services\Auth\SupabaseAuth;
-use App\Services\Auth\SupabaseAuthException;
+use App\Services\Auth\AuthLinks;
 use Illuminate\Support\Facades\DB;
 use Tests\Live\LiveContext;
 
-/** Padanan tests/e2e/routes.test.ts, plus CSRF, cookie, refresh, undangan, dan reset password. */
+/** Padanan tests/e2e/routes.test.ts, plus CSRF, cookie, sinyal realtime, undangan, dan reset password. */
 class RoutesTest extends ServerTestCase
 {
     protected function fixtures(LiveContext $ctx): array
@@ -94,8 +93,6 @@ class RoutesTest extends ServerTestCase
         $this->assertTrue($sessionCookie->getHttpOnly());
         $setCookie = implode("\n", $response->getHeader('Set-Cookie'));
         $this->assertMatchesRegularExpression('/-session=[^;]+;.*samesite=lax/i', $setCookie);
-        // Cookie terenkripsi Laravel juga berawalan eyJ ({"iv"), jadi yang dicari header JWT.
-        $this->assertStringNotContainsString('eyJhbGci', $setCookie, 'JWT Supabase tidak boleh dikirim ke browser');
         $this->assertSame(1, $this->ctx()->countAudit($this->f('company')['id'], 'auth.login', $this->f('barista')['id']));
     }
 
@@ -121,7 +118,7 @@ class RoutesTest extends ServerTestCase
         $this->assertSame('E2E Super Admin', $page['props']['auth']['user']['fullName']);
         $this->assertSame($this->f('company')['name'], $page['props']['auth']['user']['company']);
         $this->assertSame('no-store, private', $dashboard->getHeaderLine('Cache-Control'));
-        $this->assertStringNotContainsString('eyJhbGci', (string) $dashboard->getBody());
+        $this->assertStringNotContainsString('$2y$', (string) $dashboard->getBody(), 'hash password tidak ikut ke props');
 
         $users = Browser::page($browser->get('/admin/users'));
         $this->assertContains($this->f('barista')['email'], array_column($users['props']['users'], 'email'));
@@ -176,36 +173,28 @@ class RoutesTest extends ServerTestCase
 
     // --- logout & status akun ------------------------------------------------------
 
-    public function test_logout_salinan_cookie_lama_tidak_berlaku_dan_refresh_token_dicabut(): void
+    public function test_logout_salinan_cookie_lama_tidak_berlaku(): void
     {
         $browser = $this->login($this->f('superAdmin'));
         $stolen = $browser->copy();
-        [$sessionId, $tokens] = $this->storedTokens($this->f('superAdmin')['id']);
         $this->assertSame(200, $stolen->get('/admin')->getStatusCode());
 
         $logout = $browser->post('/logout');
         $this->assertSame('/login', Browser::location($logout));
         $this->assertGreaterThanOrEqual(1, $this->ctx()->countAudit($this->f('company')['id'], 'auth.logout', $this->f('superAdmin')['id']));
 
+        // File sesi dihapus saat logout: salinan cookie lama tidak bisa dipakai lagi.
         $this->assertSame(302, $stolen->get('/admin')->getStatusCode());
-        $this->assertFalse(DB::table('auth.sessions')->where('id', $sessionId)->exists());
-        try {
-            app(SupabaseAuth::class)->refresh($tokens['refresh']);
-            $this->fail('refresh token masih berlaku');
-        } catch (SupabaseAuthException) {
-            $this->addToAssertionCount(1);
-        }
     }
 
-    public function test_session_dicabut_di_supabase_langsung_berlaku_di_aplikasi(): void
+    public function test_logout_di_satu_perangkat_tidak_mengeluarkan_perangkat_lain(): void
     {
-        $browser = $this->login($this->f('cashier'));
-        $this->assertSame(200, $browser->get('/staff')->getStatusCode());
-        [, $tokens] = $this->storedTokens($this->f('cashier')['id']);
+        $counter = $this->login($this->f('cashier'));
+        $phone = $this->login($this->f('cashier'));
+        $phone->post('/logout');
 
-        app(SupabaseAuth::class)->signOut($tokens['access'], 'global');
-
-        $this->assertSame(302, $browser->get('/staff')->getStatusCode());
+        $this->assertSame(302, $phone->get('/staff')->getStatusCode());
+        $this->assertSame(200, $counter->get('/staff')->getStatusCode());
     }
 
     public function test_akun_nonaktif_tidak_bisa_membuka_staff_walau_sesi_masih_ada(): void
@@ -223,17 +212,18 @@ class RoutesTest extends ServerTestCase
         }
     }
 
-    public function test_token_hampir_kedaluwarsa_di_refresh_server_tanpa_logout(): void
-    {
-        $browser = $this->login($this->f('barista'));
-        [$sessionId, $tokens] = $this->storedTokens($this->f('barista')['id']);
-        $this->putTokens($sessionId, [...$tokens, 'expiresAt' => time() + 5]);
+    // --- sinyal realtime -----------------------------------------------------------
 
-        $this->assertSame(200, $browser->get('/staff')->getStatusCode());
-        [, $after] = $this->storedTokens($this->f('barista')['id']);
-        $this->assertNotSame($tokens['refresh'], $after['refresh']);
-        $this->assertGreaterThan(time() + 600, $after['expiresAt']);
-        $this->assertSame(200, $browser->get('/staff')->getStatusCode());
+    public function test_sinyal_realtime_tanpa_sesi_dan_tanpa_cache(): void
+    {
+        $topic = 'outlet-orders:'.$this->f('company')['outletId'];
+        $response = $this->browser()->get('/api/signal?topic='.urlencode($topic));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(['version' => (int) DB::table('realtime_signals')->where('topic', $topic)->value('version')], json_decode((string) $response->getBody(), true));
+        $this->assertStringContainsString('no-store', $response->getHeaderLine('Cache-Control'));
+        $this->assertSame([], $response->getHeader('Set-Cookie'), 'endpoint sinyal tidak membuat sesi');
+        $this->assertSame(422, $this->browser()->get('/api/signal?topic=rahasia')->getStatusCode());
     }
 
     // --- undangan dan reset password ----------------------------------------------
@@ -248,12 +238,12 @@ class RoutesTest extends ServerTestCase
         ]);
         $this->assertSame(302, $invite->getStatusCode());
         $link = Browser::page($admin->get('/admin/users'))['flash']['link'];
-        $this->assertStringStartsWith($this->base().'/auth/confirm?token_hash=', $link);
+        $this->assertStringStartsWith($this->base().'/auth/confirm?token=', $link);
         // Link hanya sekali tampil.
         $this->assertArrayNotHasKey('link', Browser::page($admin->get('/admin/users'))['flash'] ?? []);
 
         $this->setPasswordThroughLink($link, 'Staf Undangan E2E', '/barista');
-        $userId = DB::table('auth.users')->where('email', $email)->value('id');
+        $userId = DB::table('users')->where('email', $email)->value('id');
         $this->assertSame(1, $this->ctx()->countAudit($company['id'], 'auth.password_set', $userId));
     }
 
@@ -263,9 +253,13 @@ class RoutesTest extends ServerTestCase
         $cashier = $this->f('cashier');
         $this->assertSame(302, $admin->post('/admin/users/recovery', ['userId' => $cashier['id']])->getStatusCode());
         $link = Browser::page($admin->get('/admin/users'))['flash']['link'];
-        $this->assertStringContainsString('type=recovery', $link);
+        $this->assertStringStartsWith($this->base().'/auth/confirm?token=', $link);
 
         $password = $this->setPasswordThroughLink($link, $cashier['fullName'], '/kds');
+        // Link hanya bisa dipakai sekali.
+        $this->assertSame('/login?error=link', Browser::location($this->browser()->get(substr($link, strlen($this->base())))));
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
+        $this->assertSame('/login?error=link', Browser::location($this->browser()->post('/auth/confirm', ['token' => $query['token']])));
         // Password lama tidak berlaku lagi.
         $old = $this->browser()->post('/login', ['email' => $cashier['email'], 'password' => $cashier['password']]);
         $this->assertNotSame('/kds', Browser::location($old));
@@ -275,10 +269,16 @@ class RoutesTest extends ServerTestCase
     public function test_link_tidak_valid_kembali_ke_login_dengan_pesan(): void
     {
         $browser = $this->browser();
-        $response = $browser->get('/auth/confirm?token_hash=palsu&type=invite&next=/auth/set-password');
+        $response = $browser->get('/auth/confirm?token=palsu&next=/auth/set-password');
         $this->assertSame('/login?error=link', Browser::location($response));
         $this->assertStringContainsString('tidak valid', Browser::page($browser->get('/login?error=link'))['props']['notice']);
-        $this->assertSame('/login?error=link', Browser::location($browser->get('/auth/confirm?token_hash=x&type=signup')));
+        $this->assertSame('/login?error=link', Browser::location($browser->get('/auth/confirm')));
+        $this->assertSame('/login?error=link', Browser::location($browser->post('/auth/confirm', ['token' => 'palsu'])));
+
+        // Link kedaluwarsa ditolak walau tokennya asli.
+        $token = app(AuthLinks::class)->create($this->f('barista')['id'], 'recovery');
+        DB::table('auth_links')->where('user_id', $this->f('barista')['id'])->update(['expires_at' => now()->subMinute()]);
+        $this->assertSame('/login?error=link', Browser::location($browser->get('/auth/confirm?token='.$token.'&next=/auth/set-password')));
     }
 
     public function test_header_keamanan_dan_csp_di_server_sungguhan(): void
@@ -294,7 +294,12 @@ class RoutesTest extends ServerTestCase
     private function setPasswordThroughLink(string $link, string $fullName, string $landing): string
     {
         $browser = $this->browser();
-        $confirm = $browser->get(substr($link, strlen($this->base())));
+        $path = substr($link, strlen($this->base()));
+        // GET (juga dibuka bot preview chat) tidak memakai token: dibuka dua kali tetap valid.
+        $this->browser()->get($path);
+        $shown = Browser::page($browser->get($path));
+        $this->assertSame('auth/confirm', $shown['component']);
+        $confirm = $browser->post('/auth/confirm', ['token' => $shown['props']['token'], 'next' => $shown['props']['next']]);
         $this->assertSame('/auth/set-password', Browser::location($confirm));
         $page = Browser::page($browser->get('/auth/set-password'));
         $this->assertSame('auth/set-password', $page['component']);
@@ -307,7 +312,7 @@ class RoutesTest extends ServerTestCase
         $saved = $browser->post('/auth/set-password', ['password' => $password, 'password_confirmation' => $password]);
         $this->assertSame($landing, Browser::location($saved));
 
-        $email = DB::table('auth.users')->where('id', DB::table('users')->where('full_name', $fullName)->value('id'))->value('email');
+        $email = DB::table('users')->where('full_name', $fullName)->value('email');
         $fresh = $this->browser()->post('/login', ['email' => $email, 'password' => $password]);
         $this->assertSame($landing, Browser::location($fresh));
 

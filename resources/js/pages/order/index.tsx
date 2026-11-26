@@ -9,12 +9,13 @@ type Props = {
   storefront?: Storefront;
   table?: string | null;
   channel?: "qr_table" | "qr_counter" | "website";
+  meeting?: boolean;
   notice?: "scan" | "not_found" | "table_unknown";
   outletName?: string;
 };
 
 // Publik: guest boleh melihat menu dan memesan tanpa login (PRD §32).
-export default function OrderPage({ storefront, table = null, channel = "website", notice, outletName }: Props) {
+export default function OrderPage({ storefront, table = null, channel = "website", meeting = false, notice, outletName }: Props) {
   if (!storefront) {
     return (
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-16">
@@ -34,5 +35,5 @@ export default function OrderPage({ storefront, table = null, channel = "website
       </main>
     );
   }
-  return <StorefrontView storefront={storefront} table={table} channel={channel} />;
+  return <StorefrontView storefront={storefront} table={table} channel={channel} meeting={meeting} />;
 }

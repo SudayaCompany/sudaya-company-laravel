@@ -11,7 +11,7 @@ if (in_array('--list', $argv, true)) {
     echo ";\n; Archive created\n;\n";
     echo "4021; 0 17001 TABLE DATA public orders postgres\n";
     echo "4022; 0 17002 TABLE DATA public products postgres\n";
-    echo "4023; 0 16500 TABLE DATA auth users supabase_auth_admin\n";
+    echo "4023; 0 17004 TABLE DATA public users postgres\n";
     echo "120; 1259 17003 TABLE public orders postgres\n";
     exit(0);
 }

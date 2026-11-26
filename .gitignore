@@ -28,3 +28,7 @@ Homestead.yaml
 Thumbs.db
 /storage/framework/testing
 /phpunit.live.result
+
+# Folder salinan env lokal (berisi secret), jangan pernah di-commit.
+/envvv/
+/encvvv/

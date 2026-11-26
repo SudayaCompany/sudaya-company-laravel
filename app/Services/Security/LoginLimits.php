@@ -97,8 +97,7 @@ final class LoginLimits
     public function recordFailure(string $email, array $attempt, AuditContext $context): void
     {
         $account = DB::table('users')
-            ->join('auth.users as auth_user', 'auth_user.id', '=', 'users.id')
-            ->whereRaw('lower(auth_user.email) = ?', [$email])
+            ->whereRaw('lower(users.email) = ?', [$email])
             ->select('users.id', 'users.company_id')
             ->first();
         if ($account === null) {

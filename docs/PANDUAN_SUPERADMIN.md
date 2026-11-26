@@ -10,7 +10,6 @@ Simpan semuanya di password manager, bukan di catatan HP atau chat.
 |---|---|
 | Akun penyedia VPS + IP server + kunci SSH | Masuk server, perpanjang langganan, lihat tagihan |
 | Akun pengelola domain | Perpanjang domain, ubah DNS |
-| Akun Supabase (pemilik project production) | Database, login staf, foto; cek pemakaian dan paket |
 | Akun GitHub `SudayaCompany` | Kode aplikasi; atur siapa yang boleh push ke `main` |
 | Akun Super Admin aplikasi | Semua menu Admin |
 | Isi `/var/www/sudaya/shared/.env` | Kunci rahasia aplikasi (jangan pernah dibagikan) |
@@ -28,8 +27,9 @@ Perpanjangan VPS dan domain yang terlewat membuat web mati. Pasang pengingat seb
 ### Mingguan (±10 menit)
 
 1. Cek kesehatan server: `sudo sudaya-artisan sudaya:doctor` → semua ✓. Arti tiap baris dan perbaikannya ada di [DEPLOY_VPS.md §Bila ada masalah](DEPLOY_VPS.md#bila-ada-masalah).
-2. Salin backup terbaru ke luar VPS (laptop atau penyimpanan kantor):
+2. Salin backup terbaru ke luar VPS (laptop atau penyimpanan kantor). Semua data dan foto ada di satu server, jadi langkah ini **wajib**:
    `scp <user>@<ip-vps>:/var/backups/sudaya/sudaya-<tanggal>.dump .`
+   `scp <user>@<ip-vps>:/var/backups/sudaya/sudaya-files-<tanggal>.tar.gz .`
 3. **Log aktivitas**: cari yang tidak wajar, mis. login gagal berulang, perubahan harga atau peran yang tidak Anda kenal.
 4. **Rekap absensi**: cek koreksi absen yang menunggu.
 
@@ -42,12 +42,11 @@ Perpanjangan VPS dan domain yang terlewat membuat web mati. Pasang pengingat seb
    ```
    Setelah reboot: `sudo sudaya-artisan sudaya:doctor`.
 2. **Staf**: nonaktifkan akun karyawan yang sudah keluar; pastikan peran masih sesuai tugasnya.
-3. Supabase Dashboard → **Usage**: ukuran database, storage, dan bandwidth masih di bawah batas paket. `sudaya:doctor` memberi peringatan bila database > 400 MB.
-4. Ruang disk server: baris **Ruang disk** di `sudaya:doctor`.
+3. Ruang disk server: baris **Ruang disk** di `sudaya:doctor` (database, foto, dan backup memakai disk yang sama). Rinciannya: `sudo du -sh /var/lib/postgresql /var/www/sudaya/shared/storage /var/backups/sudaya`.
 
 ### Tiap 3 bulan (disarankan)
 
-Latih restore ke project Supabase sementara (urutan [DEPLOY_VPS.md §Restore](DEPLOY_VPS.md#restore-darurat-project-supabase-rusakterhapus), di server/laptop uji, bukan di production), lalu hapus project sementara itu. Backup yang tidak pernah dicoba belum terbukti bisa dipakai.
+Latih restore ke VPS atau laptop uji (urutan [DEPLOY_VPS.md §Restore](DEPLOY_VPS.md#restore-darurat-vps-atau-database-rusak), bukan di production), lalu hapus server uji itu. Backup yang tidak pernah dicoba belum terbukti bisa dipakai.
 
 ## 3. Tugas umum di aplikasi
 
@@ -82,10 +81,10 @@ Detail: [DEPLOY_VPS.md §Rilis versi baru](DEPLOY_VPS.md#rilis-versi-baru).
 ## 5. Jangan dilakukan
 
 - **Jangan mengganti `APP_KEY`** di `.env`: semua staf ter-logout dan pelanggan kehilangan akses ke halaman status pesanan yang sedang berjalan.
-- **Jangan menghapus** `/var/www/sudaya/shared/storage/framework/auth-tokens`: semua staf ter-logout.
-- **Jangan mengubah data langsung di Supabase Table Editor** kecuali darurat bersama developer: perubahan itu melewati aturan bisnis (harga, stok, kas) dan tidak tercatat di Log aktivitas.
-- **Jangan menambah policy RLS atau membuat bucket menjadi publik** di Supabase. Data hanya boleh diakses lewat server aplikasi; foto absen wajib privat.
-- **Jangan membagikan** service role key, password database, isi `.env`, atau file backup. Bila bocor, ganti kuncinya di Supabase dan perbarui `.env` ([DEPLOY_VPS.md §Keamanan server](DEPLOY_VPS.md#keamanan-server)).
+- **Jangan menghapus** `/var/www/sudaya/shared/storage/framework/sessions` (semua staf ter-logout) atau `shared/storage/app` (semua foto hilang).
+- **Jangan mengubah data langsung di database** (psql/pgAdmin) kecuali darurat bersama developer: perubahan itu melewati aturan bisnis (harga, stok, kas) dan tidak tercatat di Log aktivitas.
+- **Jangan membuka port PostgreSQL (5432) ke internet** atau memindahkan foto absen ke folder publik. Data hanya boleh diakses lewat server aplikasi; foto absen wajib privat.
+- **Jangan membagikan** password database, isi `.env`, atau file backup. Bila bocor, ganti password database dan perbarui `.env` ([DEPLOY_VPS.md §Keamanan server](DEPLOY_VPS.md#keamanan-server)).
 - **Jangan commit** `.env`, file backup, atau kunci ke GitHub: repo `SudayaCompany/sudaya-company-laravel` **publik**.
 - **Jangan memberi peran Super Admin ke banyak orang.** Cukup Anda dan satu cadangan tepercaya.
 - Perintah yang menghapus database (`migrate:fresh`, `migrate:rollback`, `db:wipe`, dan sejenisnya) sudah diblokir di production. Jangan mencoba mengakalinya.
@@ -95,7 +94,7 @@ Detail: [DEPLOY_VPS.md §Rilis versi baru](DEPLOY_VPS.md#rilis-versi-baru).
 1. Jalankan `sudo sudaya-artisan sudaya:doctor`. Baris ✗ menunjukkan bagian yang rusak beserta petunjuk perbaikannya.
 2. Cocokkan gejala di [DEPLOY_VPS.md §Bila ada masalah](DEPLOY_VPS.md#bila-ada-masalah).
 3. Masalah setelah rilis baru: `sudo sudaya-rollback`.
-4. Data hilang atau project Supabase rusak: [DEPLOY_VPS.md §Restore](DEPLOY_VPS.md#restore-darurat-project-supabase-rusakterhapus).
+4. Data hilang atau VPS rusak: [DEPLOY_VPS.md §Restore](DEPLOY_VPS.md#restore-darurat-vps-atau-database-rusak).
 
 Kontak eskalasi (isi sendiri):
 

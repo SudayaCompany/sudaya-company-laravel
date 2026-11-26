@@ -6,15 +6,13 @@ use App\Models\User;
 use App\Services\Audit\AuditContext;
 use App\Services\Audit\AuditLogger;
 use App\Services\Auth\AccessLoader;
-use App\Services\Auth\InvalidTokenException;
-use App\Services\Auth\SupabaseAuth;
-use App\Services\Auth\SupabaseAuthException;
-use App\Services\Auth\SupabaseSession;
-use App\Services\Auth\SupabaseTokens;
 use App\Services\Security\LoginLimits;
 use App\Support\Access\RouteAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -26,8 +24,6 @@ class LoginController
     ];
 
     public function __construct(
-        private SupabaseAuth $auth,
-        private SupabaseSession $session,
         private LoginLimits $limits,
         private AccessLoader $access,
         private AuditLogger $audit,
@@ -73,31 +69,25 @@ class LoginController
             $this->fail(LoginLimits::message($attempt['retryAfterSeconds']));
         }
 
-        try {
-            ['tokens' => $tokens, 'userId' => $userId] = $this->auth->signInWithPassword($email, $input['password']);
-        } catch (SupabaseAuthException $error) {
-            if ($error->errorCode === 'invalid_credentials') {
-                $this->limits->recordFailure($email, $attempt, $context);
-            } else {
-                $this->limits->release($attempt);
-            }
-            $this->fail($this->authErrorMessage($error->errorCode));
+        $user = $this->access->userByEmail($email);
+        if (! $this->passwordMatches($user, $input['password'])) {
+            $this->limits->recordFailure($email, $attempt, $context);
+            $this->fail('Email atau password salah.');
         }
         $this->limits->release($attempt);
 
-        // Akun Supabase Auth valid, tapi wajib terdaftar dan aktif sebagai staf.
-        $user = $this->access->currentUser($userId);
-        $destination = $user?->isStaffActive() ? RouteAccess::postLogin($user->grants(), $input['next'] ?? null) : null;
-        if ($user === null || $destination === null) {
-            $this->abandon($tokens);
+        // Password benar, tapi wajib aktif sebagai staf dan punya akses.
+        $destination = $user->isStaffActive() ? RouteAccess::postLogin($user->grants(), $input['next'] ?? null) : null;
+        if ($destination === null) {
             $this->fail($this->refusal($user));
         }
 
-        try {
-            $this->session->start($request, $user, $tokens);
-        } catch (InvalidTokenException) {
-            $this->fail($this->authErrorMessage(null));
+        if (Hash::needsRehash($user->password)) {
+            DB::table('users')->where('id', $user->id)->update(['password' => Hash::make($input['password'])]);
         }
+        Auth::login($user);
+        // Id sesi baru setelah login (anti session fixation).
+        $request->session()->regenerate();
 
         $this->audit->record([
             'company_id' => $user->company_id,
@@ -122,25 +112,13 @@ class LoginController
             : 'Akun Anda dinonaktifkan. Hubungi admin.';
     }
 
-    private function authErrorMessage(?string $code): string
+    /** Hash tetap dicek walau akun tidak ada, agar waktu respons tidak membocorkan email terdaftar. */
+    private function passwordMatches(?User $user, string $password): bool
     {
-        return match ($code) {
-            'invalid_credentials' => 'Email atau password salah.',
-            'email_not_confirmed' => 'Email belum dikonfirmasi. Buka link undangan yang Anda terima.',
-            'user_banned' => 'Akun Anda dinonaktifkan. Hubungi admin.',
-            'over_request_rate_limit' => 'Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.',
-            default => 'Login gagal. Periksa koneksi lalu coba lagi.',
-        };
-    }
+        static $dummy = null;
+        $hash = $user?->password ?? ($dummy ??= Hash::make('sudaya-dummy-password'));
 
-    /** Session Supabase yang baru dibuat ditutup lagi karena akun tidak boleh masuk. */
-    private function abandon(SupabaseTokens $tokens): void
-    {
-        try {
-            $this->auth->signOut($tokens->accessToken);
-        } catch (SupabaseAuthException) {
-            // Token tidak disimpan di mana pun, jadi session ini tidak bisa dipakai lewat aplikasi.
-        }
+        return Hash::check($password, $hash) && $user?->password !== null;
     }
 
     private function fail(string $message): never

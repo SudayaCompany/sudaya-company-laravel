@@ -1,5 +1,6 @@
 import { Head, Link } from "@inertiajs/react";
-import { CheckIcon, ClockIcon, CoffeeIcon, SearchXIcon, XCircleIcon } from "lucide-react";
+import { CheckIcon, ClockIcon, CoffeeIcon, FileTextIcon, SearchXIcon, XCircleIcon } from "lucide-react";
+import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 
 import { Brand } from "@/components/brand";
@@ -40,13 +41,25 @@ type GuestOrder = {
   paymentMethod: string | null;
   subtotal?: number;
   payOnDelivery?: boolean;
+  /** Meja rapat: invoice langsung terbit, dibayar setelah rapat. */
+  meeting?: boolean;
   locationNote?: string | null;
   qrisImageUrl?: string | null;
+  /** QRIS dengan nominal pesanan sudah terisi (dibuat dari QRIS statis outlet). */
+  qrisPayload?: string | null;
   lines: OrderLine[];
   /** Permintaan di luar menu: harganya diisi kasir dulu, baru bisa dibayar. */
   customRequest?: CustomRequest | null;
   topic: string;
 };
+
+/** Gambar QR (GIF data URL) dari isi QRIS: tampil dan bisa disimpan ke galeri. */
+function qrDataUrl(payload: string) {
+  const qr = qrcode(0, "M");
+  qr.addData(payload);
+  qr.make();
+  return qr.createDataURL(8, 4);
+}
 
 const STEPS: { status: OrderStatus[]; label: string }[] = [
   { status: ["queued", "paid"], label: "Diterima" },
@@ -92,9 +105,10 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
   const deskDelivery = order.type === "dine_in" && !!order.tableNumber;
   // Bayar saat diantar: pesanan langsung dibuat, uang tunai diberikan saat diantar.
   const payLater = !!order.payOnDelivery && order.paymentStatus === "pending" && !cancelled;
+  const meetingBill = payLater && !!order.meeting;
   // Permintaan di luar menu belum diberi harga kasir: total belum final, jadi belum bisa dibayar.
   const requestPending = order.customRequest?.status === "pending" && !cancelled;
-  useReadyAlert(order.status, deskDelivery, order.locationNote ?? null, payLater ? formatRupiah(order.total) : null);
+  useReadyAlert(order.status, deskDelivery, order.locationNote ?? null, payLater && !meetingBill ? formatRupiah(order.total) : null);
 
   return (
     <>
@@ -103,7 +117,7 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
           <p className="text-xl font-bold">{deskDelivery ? "Pesanan sedang diantar!" : "Pesanan Anda sudah siap!"}</p>
           <p className="text-sm">
             {deskDelivery ? `Pesananmu sedang diantar${order.locationNote ? ` ke ${order.locationNote}` : " ke meja Anda"}.` : "Silakan ambil di counter."}
-            {payLater ? ` Siapkan uang tunai ${formatRupiah(order.total)}.` : ""}
+            {meetingBill ? " Tagihan dibayar setelah rapat." : payLater ? ` Siapkan uang tunai ${formatRupiah(order.total)}.` : ""}
           </p>
         </div>
       ) : null}
@@ -136,16 +150,29 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
                 Kasir sedang menghitung harga permintaanmu (“{order.customRequest?.text}”). Total final dan cara bayar muncul di sini begitu harganya diisi; tunggu
                 sebentar, halaman ini berubah sendiri.
               </p>
-            ) : order.qrisImageUrl ? (
+            ) : order.qrisPayload || order.qrisImageUrl ? (
               <div className="flex flex-col items-center gap-3 rounded-2xl border bg-white p-4 text-center text-black">
-                <p className="text-sm font-medium">Scan QRIS Sudaya lalu bayar tepat</p>
+                <p className="text-sm font-medium">{order.qrisPayload ? "Scan QRIS Sudaya, nominal sudah terisi" : "Scan QRIS Sudaya lalu bayar tepat"}</p>
                 <p className="text-2xl font-bold tabular-nums" data-testid="qris-amount">
                   {formatRupiah(order.total)}
                 </p>
-                <img src={order.qrisImageUrl} alt="QRIS pembayaran Sudaya" className="w-full max-w-64 rounded-lg" />
-                <a href={order.qrisImageUrl} download target="_blank" rel="noopener" className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}>
-                  Simpan gambar QRIS
-                </a>
+                {(() => {
+                  const src = order.qrisPayload ? qrDataUrl(order.qrisPayload) : order.qrisImageUrl!;
+                  return (
+                    <>
+                      <img src={src} alt="QRIS pembayaran Sudaya" className="w-full max-w-64 rounded-lg" data-testid={order.qrisPayload ? "qris-dynamic" : "qris-static"} />
+                      <a
+                        href={src}
+                        download={`qris-sudaya-${order.reference}${order.qrisPayload ? ".gif" : ""}`}
+                        target="_blank"
+                        rel="noopener"
+                        className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+                      >
+                        Simpan gambar QRIS
+                      </a>
+                    </>
+                  );
+                })()}
                 <p className="text-xs text-neutral-600">
                   Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri.
                   Kode pesanan <span className="font-mono font-semibold">{order.reference}</span>.
@@ -183,7 +210,13 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
         )}
         {payLater ? (
           <p className="rounded-2xl bg-white/10 px-4 py-3 text-sm" data-testid="pay-on-delivery">
-            {requestPending ? (
+            {meetingBill ? (
+              <>
+                Tagihan rapat <span className="font-semibold">{formatRupiah(order.total)}</span>
+                {requestPending ? " (belum termasuk permintaan di luar menu)" : ""}. Dibayar setelah rapat selesai, tunai atau QRIS di kasir. Invoice sudah bisa
+                dilihat di bawah.
+              </>
+            ) : requestPending ? (
               <>
                 Bayar tunai saat pesanan diantar. Total final menunggu kasir mengisi harga permintaanmu (sementara{" "}
                 <span className="font-semibold">{formatRupiah(order.total)}</span>).
@@ -219,7 +252,9 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
           <dd>{timeFormat.format(new Date(order.createdAt))}</dd>
           <dt className="text-muted-foreground">Pembayaran</dt>
           <dd>
-            {order.paymentMethod === "cash" ? "Tunai" : (order.paymentMethod ?? "—")} · {payLater ? "Bayar saat diantar" : PAYMENT_STATUS_LABELS[order.paymentStatus]}
+            {meetingBill
+              ? "Tagihan rapat · bayar setelah rapat"
+              : `${order.paymentMethod === "cash" ? "Tunai" : (order.paymentMethod ?? "—")} · ${payLater ? "Bayar saat diantar" : PAYMENT_STATUS_LABELS[order.paymentStatus]}`}
           </dd>
         </dl>
 
@@ -248,6 +283,11 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
         {requestPending ? <p className="text-xs text-muted-foreground">Belum termasuk permintaan di luar menu; harganya diisi kasir.</p> : null}
       </section>
 
+      {order.paymentStatus === "paid" || (order.meeting && !cancelled) ? (
+        <Link href={`/order/status/${order.id}/invoice`} className={cn(buttonVariants({ size: "lg" }), "h-12 rounded-full")} data-testid="invoice-link">
+          <FileTextIcon /> Lihat & unduh invoice
+        </Link>
+      ) : null}
       <Link href={`/order?outlet=${order.outletCode}`} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 rounded-full")}>
         Pesan lagi
       </Link>

@@ -4,11 +4,11 @@
 #   git clone https://github.com/SudayaCompany/sudaya-company-laravel.git /root/sudaya
 #   sudo DOMAIN=sudayacoffee.com bash /root/sudaya/deploy/scripts/provision.sh
 #
-# Yang dipasang: Nginx, PHP-FPM (PPA ondrej/php), PostgreSQL client 17 (pg_dump, repo resmi
-# PGDG), Node.js 22 (hanya untuk build aset saat deploy), Composer, certbot, firewall (SSH +
-# HTTP/HTTPS), update keamanan otomatis, swap bila RAM < 2 GB, user `sudaya`, folder
-# /var/www/sudaya, .env production (APP_KEY dibuat), cron Laravel, dan perintah
-# `sudaya-deploy`, `sudaya-rollback`, `sudaya-artisan`.
+# Yang dipasang: Nginx, PHP-FPM (PPA ondrej/php), PostgreSQL 17 server + client (repo resmi
+# PGDG; database `sudaya` hanya bisa diakses dari server ini), Node.js 22 (hanya untuk build
+# aset saat deploy), Composer, certbot, firewall (SSH + HTTP/HTTPS), update keamanan otomatis,
+# swap bila RAM < 2 GB, user `sudaya`, folder /var/www/sudaya, .env production (APP_KEY dan
+# DB_URL dibuat), cron Laravel, dan perintah `sudaya-deploy`, `sudaya-rollback`, `sudaya-artisan`.
 # Aman diulang: langkah yang sudah ada dilewati, .env yang sudah ada tidak ditimpa.
 set -euo pipefail
 
@@ -49,7 +49,7 @@ curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dea
 echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
 apt-get update -q
 
-step "Nginx, PHP ${PHP_VERSION}, PostgreSQL client 17, Node.js, certbot"
+step "Nginx, PHP ${PHP_VERSION}, PostgreSQL 17, Node.js, certbot"
 php_pkgs=()
 for ext in fpm cli pgsql intl curl mbstring xml zip bcmath readline; do
   apt-cache show "php${PHP_VERSION}-${ext}" >/dev/null 2>&1 || die "paket php${PHP_VERSION}-${ext} tidak tersedia (cek PHP_VERSION)"
@@ -57,7 +57,7 @@ for ext in fpm cli pgsql intl curl mbstring xml zip bcmath readline; do
 done
 # Sejak PHP 8.5 OPcache bawaan PHP (tidak ada paket terpisah); versi sebelumnya butuh paketnya.
 if apt-cache show "php${PHP_VERSION}-opcache" >/dev/null 2>&1; then php_pkgs+=("php${PHP_VERSION}-opcache"); fi
-apt-get install -y -q nginx "${php_pkgs[@]}" postgresql-client-17 nodejs certbot python3-certbot-nginx
+apt-get install -y -q nginx "${php_pkgs[@]}" postgresql-17 postgresql-client-17 nodejs certbot python3-certbot-nginx
 php -r 'exit(function_exists("opcache_get_status") ? 0 : 1);' || die "OPcache tidak aktif di PHP ${PHP_VERSION}"
 php -r 'foreach (["pdo_pgsql","intl","sodium","curl","mbstring","openssl","fileinfo","zip","tokenizer","xml","ctype"] as $e) if (!extension_loaded($e)) { fwrite(STDERR, "ekstensi PHP kurang: $e\n"); exit(1); }'
 
@@ -84,13 +84,48 @@ fi
 step "User ${APP_USER} dan folder ${APP_DIR}"
 id -u "$APP_USER" >/dev/null 2>&1 || adduser --system --group --home "$APP_DIR" --shell /bin/bash "$APP_USER"
 install -d -o "$APP_USER" -g "$APP_USER" -m 755 "$APP_DIR" "$APP_DIR/releases" "$APP_DIR/shared"
-for d in app/private app/public framework/cache/data framework/sessions framework/views framework/auth-tokens logs; do
+for d in app/private app/public framework/cache/data framework/sessions framework/views logs; do
   install -d "$APP_DIR/shared/storage/$d"
 done
 # Folder perantara yang dibuat `install -d` milik root: seluruh storage diserahkan ke user aplikasi.
 chown -R "$APP_USER:$APP_USER" "$APP_DIR/shared/storage"
 find "$APP_DIR/shared/storage" -type d -exec chmod 750 {} +
+# Nginx (www-data) hanya boleh menembus ke foto publik (menu, QRIS); folder lain tetap tertutup.
+chmod o+x "$APP_DIR/shared/storage" "$APP_DIR/shared/storage/app"
+find "$APP_DIR/shared/storage/app/public" -type d -exec chmod 755 {} +
 install -d -o "$APP_USER" -g "$APP_USER" -m 700 "$BACKUP_DIR"
+
+step "PostgreSQL 17: database ${APP_USER}"
+PG_CONF=/etc/postgresql/17/main
+[ -d "$PG_CONF" ] || die "cluster PostgreSQL 17 tidak ditemukan di $PG_CONF"
+# Tuning sederhana sesuai RAM; PHP-FPM dan build aset berbagi server yang sama.
+shared_mb=$(( mem_mb / 4 )); [ "$shared_mb" -gt 2048 ] && shared_mb=2048
+install -d "$PG_CONF/conf.d"
+cat > "$PG_CONF/conf.d/sudaya.conf" <<PGCONF
+# Dibuat provision.sh Sudaya. Hanya dari server ini (aplikasi, backup).
+listen_addresses = 'localhost'
+max_connections = 50
+shared_buffers = ${shared_mb}MB
+effective_cache_size = $(( mem_mb / 2 ))MB
+work_mem = 8MB
+maintenance_work_mem = 128MB
+timezone = 'UTC'
+log_min_duration_statement = 1000
+PGCONF
+systemctl enable --now postgresql >/dev/null
+systemctl restart postgresql
+DB_PASSWORD=""
+if ! runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = '${APP_USER}'" | grep -q 1; then
+  DB_PASSWORD="$(php -r 'echo bin2hex(random_bytes(24));')"
+  runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 -c "create role ${APP_USER} login password '${DB_PASSWORD}'"
+  echo "role ${APP_USER} dibuat"
+fi
+if ! runuser -u postgres -- psql -tAc "select 1 from pg_database where datname = '${APP_USER}'" | grep -q 1; then
+  runuser -u postgres -- createdb -O "$APP_USER" -E UTF8 "$APP_USER"
+  echo "database ${APP_USER} dibuat"
+fi
+# Restore (sudaya:restore) mematikan cek foreign key sementara; tanpa ini butuh superuser.
+runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 -c "grant set on parameter session_replication_role to ${APP_USER}"
 
 step ".env production"
 if [ ! -f "$APP_DIR/shared/.env" ]; then
@@ -98,9 +133,15 @@ if [ ! -f "$APP_DIR/shared/.env" ]; then
   sed -e "s/__DOMAIN__/${DOMAIN}/g" -e "s#^APP_KEY=.*#APP_KEY=${key}#" "$SRC/deploy/env.production.example" > "$APP_DIR/shared/.env"
   chown "$APP_USER:$APP_USER" "$APP_DIR/shared/.env"
   chmod 640 "$APP_DIR/shared/.env"
-  echo "dibuat: $APP_DIR/shared/.env (APP_KEY baru). Isi DB_URL dan SUPABASE_* sebelum deploy pertama."
+  echo "dibuat: $APP_DIR/shared/.env (APP_KEY baru)"
 else
-  echo "sudah ada, tidak diubah"
+  echo "sudah ada, tidak ditimpa"
+fi
+if [ -n "$DB_PASSWORD" ]; then
+  sed -i "s#^DB_URL=.*#DB_URL=postgresql://${APP_USER}:${DB_PASSWORD}@127.0.0.1:5432/${APP_USER}?sslmode=disable#" "$APP_DIR/shared/.env"
+  echo "DB_URL diisi (password database acak, hanya ada di .env)"
+elif grep -q '^DB_URL=$' "$APP_DIR/shared/.env"; then
+  die "role ${APP_USER} sudah ada tetapi DB_URL kosong. Ganti passwordnya: sudo -u postgres psql -c \"alter role ${APP_USER} password '<baru>'\", lalu isi DB_URL di $APP_DIR/shared/.env"
 fi
 
 step "Konfigurasi deploy"
@@ -153,7 +194,7 @@ dpkg-reconfigure -f noninteractive unattended-upgrades >/dev/null 2>&1 || true
 step "Selesai"
 cat <<NEXT
 Langkah berikutnya (docs/DEPLOY_VPS.md):
-  1. Isi DB_URL dan SUPABASE_* di ${APP_DIR}/shared/.env   (sudo nano ${APP_DIR}/shared/.env)
+  1. Periksa ${APP_DIR}/shared/.env (DB_URL sudah terisi otomatis)
   2. Deploy pertama + pasang database:                     sudo sudaya-deploy --first
   3. HTTPS (DNS ${DOMAIN} dan www.${DOMAIN} sudah mengarah ke server ini):
        sudo certbot --nginx -d ${DOMAIN} -d www.${DOMAIN} --redirect -m <email-admin>

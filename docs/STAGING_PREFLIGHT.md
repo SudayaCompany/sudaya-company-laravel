@@ -88,7 +88,7 @@ Hanya nama variabel, tujuan, dan sumber. Nilai tidak pernah ditulis di Git atau 
 | `DB_SSLMODE` | Fallback bila `DB_URL` tanpa `sslmode` | — | `require` | `require` |
 | `DB_EMULATE_PREPARES` | Wajib `true` untuk transaction pooler | `false` | `false` (session pooler) | Diputuskan setelah uji M8 |
 | `SESSION_DRIVER` | Penyimpanan sesi (default `database`, tabel tidak ada) | `file` | `file` | `file` (satu server) |
-| `SESSION_LIFETIME` | Menit idle | `.env` lokal | `10080` | `10080` |
+| `SESSION_LIFETIME` | Menit idle | `.env` lokal | `120` | `120` |
 | `SESSION_ENCRYPT` | Enkripsi isi sesi | bebas | `true` | `true` |
 | `SESSION_SECURE_COOKIE` | Cookie hanya HTTPS | `false` | `true` | `true` |
 | `SESSION_PATH`, `SESSION_DOMAIN` | Scope cookie | default | default (kosong) | default (kosong) |

@@ -100,7 +100,7 @@ class AccessRulesTest extends TestCase
             '',
             '/login',
             '/login?next=/admin',
-            '/auth/confirm?token_hash=x',
+            '/auth/confirm?token=x',
             '/'.str_repeat('a', 600),
             '/admin/../login',
             '/admin/%2e%2e/login',

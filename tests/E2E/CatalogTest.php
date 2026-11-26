@@ -106,7 +106,7 @@ class CatalogTest extends ServerTestCase
         $public = $order['props']['storefront']['products'][0];
         $this->assertSame(22000, $public['price']);
         $this->assertArrayNotHasKey('sku', $public);
-        $this->assertSame(200, (new Client(['http_errors' => false]))->get($public['imageUrl'])->getStatusCode());
+        $this->assertSame(200, (new Client(['base_uri' => $this->base(), 'http_errors' => false]))->get($public['imageUrl'])->getStatusCode());
 
         // Quote dihitung server; harga palsu dari browser diabaikan.
         $large = collect($public['groups'][0]['modifiers'])->firstWhere('name', 'Large');

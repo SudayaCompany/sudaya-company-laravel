@@ -7,8 +7,8 @@ use App\Exceptions\AccessException;
 /** Validasi input pengaturan outlet dan daftar meja. Murni, tanpa database. */
 final class OutletInput
 {
-    /** Format nomor meja: sama dengan CheckoutInput (huruf, angka, '-', maks 10). */
-    public const TABLE_PATTERN = '/^[A-Z0-9-]{1,10}$/';
+    /** Nama/nomor meja: huruf, angka, spasi, '-', maks 30 (mis. T03, VIP-1, RUANG RAPAT). Sama dengan CheckoutInput. */
+    public const TABLE_PATTERN = '/^[A-Z0-9][A-Z0-9 -]{0,29}$/';
 
     public const MAX_TABLES_PER_REQUEST = 50;
 
@@ -54,8 +54,8 @@ final class OutletInput
     }
 
     /**
-     * Daftar nomor meja dari satu isian: dipisah koma, spasi, atau baris baru. Dinormalkan
-     * ke huruf besar dan dibuang duplikatnya, urutan dipertahankan.
+     * Daftar meja dari satu isian: dipisah koma, titik koma, atau baris baru (spasi bagian dari
+     * nama). Dinormalkan ke huruf besar, spasi ganda dirapatkan, duplikat dibuang, urutan tetap.
      *
      * @return list<string>
      */
@@ -65,8 +65,9 @@ final class OutletInput
             self::fail('Isi nomor meja.');
         }
         $numbers = array_values(array_unique(array_filter(array_map(
-            fn (string $n) => strtoupper(trim($n)),
-            preg_split('/[\s,;]+/', $raw) ?: [],
+            fn (string $n) => self::tableName($n),
+            preg_split('/[,;
+]+/', $raw) ?: [],
         ), fn (string $n) => $n !== '')));
         if ($numbers === []) {
             self::fail('Isi nomor meja.');
@@ -76,11 +77,17 @@ final class OutletInput
         }
         foreach ($numbers as $number) {
             if (preg_match(self::TABLE_PATTERN, $number) !== 1) {
-                self::fail("Nomor meja \"{$number}\" tidak valid. Gunakan huruf, angka, dan '-', maks 10 karakter.");
+                self::fail("Nomor meja \"{$number}\" tidak valid. Gunakan huruf, angka, spasi, dan '-', maks 30 karakter.");
             }
         }
 
         return $numbers;
+    }
+
+    /** Bentuk baku nama meja, dipakai juga saat checkout: huruf besar, satu spasi antar kata. */
+    public static function tableName(string $raw): string
+    {
+        return strtoupper(trim((string) preg_replace('/\s+/', ' ', $raw)));
     }
 
     private static function fail(string $message): never

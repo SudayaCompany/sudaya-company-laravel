@@ -41,8 +41,6 @@ class SecurityHeaders
 
     private function contentSecurityPolicy(string $nonce): string
     {
-        $supabase = rtrim((string) config('services.supabase.url'), '/');
-        $realtime = preg_replace('#^http#', 'ws', $supabase);
         $dev = Vite::isRunningHot() ? trim((string) file_get_contents(Vite::hotFile())) : '';
         $devSocket = $dev === '' ? '' : preg_replace('#^http#', 'ws', $dev);
 
@@ -51,9 +49,9 @@ class SecurityHeaders
             "script-src 'self' 'nonce-{$nonce}' {$dev}",
             // Atribut style dipakai komponen UI, misalnya posisi toast.
             "style-src 'self' 'unsafe-inline' {$dev}",
-            "img-src 'self' data: blob: {$supabase}",
+            "img-src 'self' data: blob:",
             "font-src 'self' {$dev}",
-            "connect-src 'self' {$supabase} {$realtime} {$dev} {$devSocket}",
+            "connect-src 'self' {$dev} {$devSocket}",
             "media-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",

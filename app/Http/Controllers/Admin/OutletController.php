@@ -49,15 +49,19 @@ class OutletController
     /** Biaya antar ke meja + QRIS statis outlet (multipart: foto QRIS opsional). */
     public function updateOrdering(Request $request, string $outlet): RedirectResponse
     {
-        $result = $this->outlets->updateOrdering($request->user(), $outlet, ['removeQris' => $request->boolean('removeQris')], $request->file('qris'), AuditContext::fromRequest($request));
-        Inertia::flash('success', $result['qris'] ? 'QRIS outlet disimpan; QRIS aktif untuk pelanggan.' : 'QRIS outlet dihapus; pelanggan bayar tunai.');
+        $result = $this->outlets->updateOrdering($request->user(), $outlet, ['removeQris' => $request->boolean('removeQris'), 'qrisPayload' => $request->input('qrisPayload')], $request->file('qris'), AuditContext::fromRequest($request));
+        Inertia::flash('success', match (true) {
+            ! $result['qris'] => 'QRIS outlet dihapus; pelanggan bayar tunai.',
+            $result['autoAmount'] => 'QRIS outlet disimpan; nominal pesanan terisi otomatis saat pelanggan scan.',
+            default => 'QRIS outlet disimpan, tetapi kodenya tidak terbaca: pelanggan mengetik nominal sendiri. Unggah gambar QRIS yang lebih jelas agar nominal terisi otomatis.',
+        });
 
         return back();
     }
 
     public function storeTables(Request $request, string $outlet): RedirectResponse
     {
-        $result = $this->outlets->addTables($request->user(), $outlet, $request->input('numbers'), AuditContext::fromRequest($request));
+        $result = $this->outlets->addTables($request->user(), $outlet, $request->input('numbers'), AuditContext::fromRequest($request), $request->boolean('isMeeting'));
         $message = $result['created'] === [] ? 'Semua nomor meja sudah terdaftar.' : count($result['created']).' meja ditambahkan.';
         if ($result['created'] !== [] && $result['existing'] !== []) {
             $message .= ' Sudah ada sebelumnya: '.implode(', ', $result['existing']).'.';
@@ -69,8 +73,32 @@ class OutletController
 
     public function updateTable(Request $request, string $table): RedirectResponse
     {
+        if ($request->has('isMeeting')) {
+            $result = $this->outlets->setTableMeeting($request->user(), $table, $request->input('isMeeting'), AuditContext::fromRequest($request));
+            Inertia::flash('success', "Meja {$result['number']} sekarang ".($result['isMeeting'] ? 'meja rapat (bayar setelah rapat, invoice langsung terbit).' : 'meja personal.'));
+
+            return back();
+        }
         $result = $this->outlets->setTableActive($request->user(), $table, $request->input('isActive'), AuditContext::fromRequest($request));
         Inertia::flash('success', "Meja {$result['number']} ".($result['isActive'] ? 'diaktifkan.' : 'dinonaktifkan.'));
+
+        return back();
+    }
+
+    public function renameTable(Request $request, string $table): RedirectResponse
+    {
+        $result = $this->outlets->renameTable($request->user(), $table, $request->input('number'), AuditContext::fromRequest($request));
+        Inertia::flash('success', $result['before'] === $result['number']
+            ? 'Nama meja tidak berubah.'
+            : "Meja {$result['before']} diganti menjadi {$result['number']}. Cetak ulang QR meja ini.");
+
+        return back();
+    }
+
+    public function destroyTable(Request $request, string $table): RedirectResponse
+    {
+        $result = $this->outlets->deleteTable($request->user(), $table, AuditContext::fromRequest($request));
+        Inertia::flash('success', "Meja {$result['number']} dihapus.");
 
         return back();
     }

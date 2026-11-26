@@ -1,13 +1,14 @@
-import { Head, usePage } from "@inertiajs/react";
-import { CopyIcon, KeyRoundIcon, Loader2Icon, PlusIcon, SearchIcon, UserPlusIcon, XIcon } from "lucide-react";
+import { Head, router, usePage } from "@inertiajs/react";
+import { KeyRoundIcon, Loader2Icon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, UserPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 import { ConfirmAction } from "@/components/confirm-action";
+import { OneTimeLink } from "@/components/one-time-link";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -18,7 +19,7 @@ import { scopeLabel } from "@/lib/format";
 import type { Option, SharedProps } from "@/types";
 
 type Grant = { userRoleId: string; roleId: string; roleName: string; outletId: string | null };
-type UserRow = { id: string; fullName: string; email: string | null; isActive: boolean; grants: Grant[] };
+type UserRow = { id: string; fullName: string; email: string | null; isActive: boolean; deletable: boolean; grants: Grant[] };
 type Props = {
   users: UserRow[];
   roles: { id: string; name: string }[];
@@ -124,6 +125,7 @@ export default function Users({ users, roles, outlets }: Props) {
                         <span className="text-xs text-muted-foreground">Akun Anda</span>
                       ) : (
                         <div className="flex flex-wrap justify-end gap-2">
+                          <EditUser user={user} />
                           {user.isActive ? (
                             <RecoveryButton
                               userId={user.id}
@@ -132,6 +134,7 @@ export default function Users({ users, roles, outlets }: Props) {
                             />
                           ) : null}
                           <StatusToggle userId={user.id} userName={user.fullName} isActive={user.isActive} />
+                          {user.deletable ? <DeleteUser userId={user.id} userName={user.fullName} /> : null}
                         </div>
                       )}
                     </TableCell>
@@ -224,33 +227,6 @@ function InviteStaffForm({
   );
 }
 
-function OneTimeLink({ title, url }: { title: string; url: string }) {
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link disalin.");
-    } catch {
-      toast.error("Gagal menyalin. Salin manual dari kolom di atas.");
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border border-brand/40 bg-brand/5 p-3 text-sm">
-      <p className="font-medium">{title} (hanya ditampilkan sekali)</p>
-      <p className="text-xs text-muted-foreground">
-        Kirim langsung ke staf lewat kanal pribadi. Link hanya bisa dipakai sekali dan kedaluwarsa
-        sesuai pengaturan sistem login.
-      </p>
-      <div className="flex gap-2">
-        <Input readOnly value={url} aria-label={title} className="font-mono text-xs" />
-        <Button type="button" variant="outline" onClick={copy}>
-          <CopyIcon /> Salin
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function RoleAssigner({ userId, roles, outlets }: { userId: string; roles: Option[]; outlets: Option[] }) {
   // Tanpa pilihan bawaan agar tidak tak sengaja memberi peran pertama (Super Admin).
   const [roleId, setRoleId] = useState("");
@@ -340,6 +316,90 @@ function StatusToggle({ userId, userName, isActive }: { userId: string; userName
       {pending ? <Loader2Icon className="animate-spin" /> : null}
       Aktifkan
     </Button>
+  );
+}
+
+/** Hanya untuk akun yang belum pernah dipakai; akun lain cukup dinonaktifkan agar riwayatnya utuh. */
+function EditUser({ user }: { user: UserRow }) {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState({ fullName: user.fullName, email: user.email ?? "" });
+  const [pending, setPending] = useState(false);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    router.post(
+      "/admin/users/update",
+      { userId: user.id, ...values },
+      {
+        preserveScroll: true,
+        onStart: () => setPending(true),
+        onFinish: () => setPending(false),
+        // Pesan gagal tampil sebagai toast; dialog tetap terbuka supaya bisa dikoreksi.
+        onFlash: (flash) => {
+          if (!(flash as { error?: unknown }).error) setOpen(false);
+        },
+      },
+    );
+  }
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setValues({ fullName: user.fullName, email: user.email ?? "" });
+          setOpen(true);
+        }}
+      >
+        <PencilIcon /> Ubah
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ubah akun</DialogTitle>
+            <DialogDescription>Email ini dipakai untuk login. Password tidak berubah.</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`edit-name-${user.id}`}>Nama</Label>
+              <Input id={`edit-name-${user.id}`} value={values.fullName} onChange={(e) => setValues((v) => ({ ...v, fullName: e.target.value }))} required minLength={2} maxLength={100} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`edit-email-${user.id}`}>Email login</Label>
+              <Input id={`edit-email-${user.id}`} type="email" value={values.email} onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))} required maxLength={254} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending ? <Loader2Icon className="animate-spin" /> : null}
+                Simpan
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function DeleteUser({ userId, userName }: { userId: string; userName: string }) {
+  const { pending, post } = usePost();
+  return (
+    <ConfirmAction
+      trigger={
+        <Button size="sm" variant="ghost" className="text-destructive-strong" disabled={pending}>
+          {pending ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
+          Hapus
+        </Button>
+      }
+      title="Hapus akun?"
+      description={`Akun ${userName} belum pernah dipakai, jadi bisa dihapus permanen. Link undangan yang sudah dikirim ikut tidak berlaku.`}
+      confirmLabel="Hapus akun"
+      onConfirm={() => post("/admin/users/delete", { userId })}
+    />
   );
 }
 

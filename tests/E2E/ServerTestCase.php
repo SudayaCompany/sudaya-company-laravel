@@ -2,16 +2,13 @@
 
 namespace Tests\E2E;
 
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Tests\Live\LiveTestCase;
 
 /**
  * Menjalankan server PHP sungguhan (tanpa pengecualian CSRF untuk unit test) di
  * port terpisah, lalu menguji lewat HTTP. Server memakai sesi dan cache file,
- * sama seperti hosting, dan database dev yang sama dengan fixture.
+ * sama seperti hosting, dan database yang sama dengan fixture.
  */
 abstract class ServerTestCase extends LiveTestCase
 {
@@ -49,20 +46,6 @@ abstract class ServerTestCase extends LiveTestCase
         return $browser;
     }
 
-    /** Store token yang dipakai server (file, satu APP_KEY). */
-    protected function storedTokens(string $userId): array
-    {
-        $sessionId = DB::table('auth.sessions')->where('user_id', $userId)->orderByDesc('created_at')->value('id');
-        $stored = Cache::store('auth_tokens')->get("supabase-tokens:{$sessionId}");
-
-        return [$sessionId, $stored === null ? null : json_decode(Crypt::decryptString($stored), true)];
-    }
-
-    protected function putTokens(string $sessionId, array $tokens): void
-    {
-        Cache::store('auth_tokens')->put("supabase-tokens:{$sessionId}", Crypt::encryptString(json_encode($tokens)), 600);
-    }
-
     private static function startServer(): void
     {
         $env = [
@@ -73,7 +56,6 @@ abstract class ServerTestCase extends LiveTestCase
             'APP_URL' => 'http://127.0.0.1:'.self::PORT,
             'SESSION_DRIVER' => 'file',
             'CACHE_STORE' => 'file',
-            'AUTH_TOKEN_CACHE_DRIVER' => 'file',
         ];
         $log = storage_path('logs/e2e-server.log');
         self::$server = proc_open(

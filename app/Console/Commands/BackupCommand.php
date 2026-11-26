@@ -16,7 +16,7 @@ class BackupCommand extends Command
         {--dir= : Folder tujuan (bawaan: BACKUP_DIR)}
         {--keep=14 : Berapa hari backup disimpan}';
 
-    protected $description = 'Backup database (schema public + auth) dengan pg_dump ke BACKUP_DIR';
+    protected $description = 'Backup database (pg_dump) dan arsip foto ke BACKUP_DIR';
 
     public function handle(DatabaseBackup $backup): int
     {
@@ -42,12 +42,26 @@ class BackupCommand extends Command
             return self::FAILURE;
         }
 
-        $size = $result['bytes'] >= 1048576 ? sprintf('%.1f MB', $result['bytes'] / 1048576) : sprintf('%d KB', max(1, intdiv($result['bytes'], 1024)));
-        $this->info("Backup tersimpan: {$result['file']} ({$size}, {$result['tables']} tabel berisi data)");
+        $this->info("Backup tersimpan: {$result['file']} (".self::size($result['bytes']).", {$result['tables']} tabel berisi data)");
         if ($result['removed'] !== []) {
             $this->line('Backup lama dihapus: '.implode(', ', $result['removed']));
         }
 
+        // Foto menu, foto absen, dan bukti stok ada di disk VPS, jadi ikut diarsipkan.
+        try {
+            $files = $backup->archiveFiles($dir, max(1, (int) $this->option('keep')), storage_path('app'), ['public', 'private']);
+        } catch (Throwable $error) {
+            $this->error('Backup database berhasil, tetapi arsip foto gagal: '.$error->getMessage());
+
+            return self::FAILURE;
+        }
+        $this->info("Arsip foto tersimpan: {$files['file']} (".self::size($files['bytes']).')');
+
         return self::SUCCESS;
+    }
+
+    private static function size(int $bytes): string
+    {
+        return $bytes >= 1048576 ? sprintf('%.1f MB', $bytes / 1048576) : sprintf('%d KB', max(1, intdiv($bytes, 1024)));
     }
 }

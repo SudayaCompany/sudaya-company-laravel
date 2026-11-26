@@ -8,14 +8,14 @@ use Illuminate\Console\Command;
 use Throwable;
 
 /**
- * Memulihkan backup ke project Supabase baru (darurat: project lama rusak/terhapus).
+ * Memulihkan backup ke database baru yang kosong (darurat: server atau database lama rusak).
  * Urutan lengkap ada di docs/DEPLOY_VPS.md §Restore. Menolak database yang sudah berisi data.
  */
 class RestoreCommand extends Command
 {
     protected $signature = 'sudaya:restore {file : File .dump dari sudaya:backup} {--force : Lewati konfirmasi}';
 
-    protected $description = 'Memulihkan backup database ke project Supabase baru yang masih kosong';
+    protected $description = 'Memulihkan backup database ke database baru yang masih kosong';
 
     public function handle(DatabaseRestore $restore): int
     {
@@ -55,7 +55,7 @@ class RestoreCommand extends Command
             return self::FAILURE;
         }
 
-        $this->info('Restore selesai. Lanjutkan: php artisan sudaya:storage-setup, lalu php artisan sudaya:doctor.');
+        $this->info('Restore selesai. Pulihkan foto: tar -xzf <sudaya-files-*.tar.gz> -C storage/app, lalu php artisan sudaya:doctor.');
 
         return self::SUCCESS;
     }

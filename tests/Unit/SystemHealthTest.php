@@ -3,7 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\System\SystemHealth;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
 /** `php artisan sudaya:doctor`: pemeriksaan tidak pernah berhenti di tengah dan menilai dengan benar. */
@@ -27,46 +27,38 @@ class SystemHealthTest extends TestCase
         $this->assertSame(SystemHealth::FAIL, SystemHealth::worst([['status' => 'warn'], ['status' => 'fail'], ['status' => 'ok']]));
     }
 
-    public function test_database_bukan_postgres_dan_supabase_kosong_gagal_tanpa_menghentikan_pemeriksaan(): void
+    public function test_database_bukan_postgres_gagal_tanpa_menghentikan_pemeriksaan(): void
     {
-        config(['services.supabase.url' => '', 'services.supabase.publishable_key' => '', 'services.supabase.service_role_key' => '']);
-
         $checks = $this->checks();
 
         $this->assertSame(SystemHealth::FAIL, $checks['Konfigurasi/DB_CONNECTION']['status']);
         $this->assertSame(SystemHealth::FAIL, $checks['Database/Schema']['status'], 'error SQLite tertangkap sebagai gagal');
-        $this->assertSame(SystemHealth::FAIL, $checks['Supabase/Kunci API']['status']);
+        $this->assertArrayHasKey('Penyimpanan/Folder foto', $checks);
         $this->assertArrayHasKey('Operasional/Cron Laravel', $checks, 'pemeriksaan sesudah kegagalan tetap berjalan');
         foreach ($checks as $label => $check) {
             $this->assertSame($check['status'] === SystemHealth::OK, $check['hint'] === null, "petunjuk hanya untuk yang belum OK: {$label}");
         }
     }
 
-    public function test_kunci_jwt_simetris_saja_ditandai_gagal_login(): void
+    public function test_foto_menu_tanpa_public_storage_ditandai_gagal(): void
     {
-        config(['services.supabase.url' => 'https://abcdproject.supabase.co', 'services.supabase.publishable_key' => 'pk', 'services.supabase.service_role_key' => 'sk']);
-        Http::fake([
-            'abcdproject.supabase.co/auth/v1/.well-known/jwks.json' => Http::sequence()
-                ->push(['keys' => [['kty' => 'oct', 'alg' => 'HS256']]])
-                ->push(['keys' => [['kty' => 'EC', 'alg' => 'ES256', 'kid' => 'a']]]),
-            'abcdproject.supabase.co/storage/v1/bucket*' => Http::response(['message' => 'unauthorized'], 401),
-        ]);
-
-        $this->assertSame(SystemHealth::FAIL, $this->checks()['Supabase/Login (JWKS)']['status']);
-        $this->assertSame(SystemHealth::OK, $this->checks()['Supabase/Login (JWKS)']['status']);
+        $link = public_path('storage');
+        $existed = file_exists($link);
+        $this->assertSame($existed ? SystemHealth::OK : SystemHealth::FAIL, $this->checks()['Penyimpanan/Link foto menu']['status']);
+        if (! $existed) {
+            File::ensureDirectoryExists($link);
+            try {
+                $this->assertSame(SystemHealth::OK, $this->checks()['Penyimpanan/Link foto menu']['status']);
+            } finally {
+                File::deleteDirectory($link);
+            }
+        }
     }
 
-    public function test_db_url_dan_supabase_url_beda_project_terdeteksi(): void
+    public function test_password_db_tidak_pernah_tampil(): void
     {
-        config([
-            'services.supabase.url' => 'https://projekbaru.supabase.co', 'services.supabase.publishable_key' => 'pk', 'services.supabase.service_role_key' => 'sk',
-            'database.connections.pgsql.url' => 'postgresql://postgres.projeklama:rahasia@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres',
-        ]);
-        Http::fake(['*' => Http::response(['keys' => []])]);
+        config(['database.connections.pgsql.url' => 'postgresql://sudaya:rahasia@127.0.0.1:5432/sudaya']);
 
-        $check = $this->checks()['Supabase/Project sama'];
-
-        $this->assertSame(SystemHealth::FAIL, $check['status']);
-        $this->assertStringNotContainsString('rahasia', json_encode($this->checks()), 'password DB tidak pernah tampil');
+        $this->assertStringNotContainsString('rahasia', json_encode($this->checks()));
     }
 }

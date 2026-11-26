@@ -3,7 +3,6 @@
 use App\Exceptions\AccessException;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
-use App\Http\Middleware\VerifySupabaseSession;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -22,7 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
-        $middleware->web(append: [VerifySupabaseSession::class, HandleInertiaRequests::class]);
+        $middleware->web(append: [HandleInertiaRequests::class]);
         // `next` hanya untuk halaman: alamat POST tidak bisa dibuka lagi setelah login.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->isMethodSafe()
             ? '/login?'.http_build_query(['next' => $request->getRequestUri()])

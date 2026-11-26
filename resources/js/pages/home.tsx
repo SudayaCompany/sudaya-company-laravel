@@ -61,10 +61,9 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
     <div className="flex min-h-svh flex-1 flex-col bg-background">
       <Head title="Kopi yang tumbuh bersama petani" />
 
-      <header className="relative isolate overflow-hidden bg-espresso text-white">
-        <div className="pointer-events-none absolute -top-32 -right-24 -z-10 size-[28rem] rounded-full bg-brand/30 blur-3xl" aria-hidden />
-        <div className="pointer-events-none absolute -bottom-40 -left-24 -z-10 size-[24rem] rounded-full bg-leaf/25 blur-3xl" aria-hidden />
-        <nav aria-label="Utama" className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-6">
+      {/* Navbar tetap terlihat saat halaman di-scroll. */}
+      <div className="sticky top-0 z-50 border-b border-white/10 bg-espresso/95 text-white backdrop-blur">
+        <nav aria-label="Utama" className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <Link href="/" className="rounded-md text-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
             <Brand tone="light" />
           </Link>
@@ -80,19 +79,17 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                 {label}
               </a>
             ))}
-            {/* Satu pintu masuk untuk semua staf; setelah login diarahkan sesuai peran. */}
-            <Link
-              href="/login"
-              className="ml-1 inline-flex h-10 min-w-11 items-center justify-center rounded-full border border-white/30 px-4 font-medium text-white transition-colors hover:bg-white/10"
-              data-testid="staff-login"
-            >
-              Masuk
-            </Link>
+            {/* Staf masuk lewat tautan "Masuk staf" di footer. */}
             <Link href={orderHref} className={cn(buttonVariants({ size: "sm" }), CTA, "ml-1 h-10 px-4")}>
               Pesan
             </Link>
           </div>
         </nav>
+      </div>
+
+      <header className="relative isolate overflow-hidden bg-espresso text-white">
+        <div className="pointer-events-none absolute -top-32 -right-24 -z-10 size-[28rem] rounded-full bg-brand/30 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -bottom-40 -left-24 -z-10 size-[24rem] rounded-full bg-leaf/25 blur-3xl" aria-hidden />
 
         <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 pt-8 pb-20 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:pt-16 lg:pb-28">
           <div className="flex min-w-0 flex-col gap-6">
@@ -130,7 +127,7 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
         <SiteSections site={site ?? null} />
       </Deferred>
 
-      <section id="cara-pesan" className="scroll-mt-4 bg-cream">
+      <section id="cara-pesan" className="scroll-mt-20 bg-cream">
         <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
           <SectionTitle eyebrow="Cara pesan" title="Empat langkah, tanpa ribet" />
           <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -150,7 +147,7 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
         </div>
       </section>
 
-      <section id="menu" className="scroll-mt-4">
+      <section id="menu" className="scroll-mt-20">
         <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
           <Deferred data="cafe" fallback={<MenuSkeleton />}>
             <MenuSection cafe={cafe ?? null} orderHref={orderHref} />
@@ -158,7 +155,7 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
         </div>
       </section>
 
-      <section id="lokasi" className="scroll-mt-4 bg-cream">
+      <section id="lokasi" className="scroll-mt-20 bg-cream">
         <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
           <div className="grid items-center gap-8 rounded-[2rem] bg-espresso p-8 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
             <div className="flex flex-col gap-3">
@@ -202,7 +199,7 @@ function SiteSections({ site }: { site: Site }) {
   if (!site) return null;
   return (
     <>
-      <section id="tentang" className="scroll-mt-4">
+      <section id="tentang" className="scroll-mt-20">
         <div className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-20">
           <div className="flex flex-col gap-5">
             <SectionTitle eyebrow="Tentang Sudaya Coffee" title="Kopi yang tumbuh bersama petani" tone="leaf" />
@@ -231,7 +228,7 @@ function SiteSections({ site }: { site: Site }) {
         </div>
       </section>
 
-      <section id="program" className="scroll-mt-4 bg-leaf-soft">
+      <section id="program" className="scroll-mt-20 bg-leaf-soft">
         <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
           <SectionTitle eyebrow="Program Sudaya" title="Lebih dari secangkir kopi" tone="leaf" />
           <ul className="mt-10 grid gap-4 md:grid-cols-2">
@@ -251,7 +248,7 @@ function SiteSections({ site }: { site: Site }) {
         </div>
       </section>
 
-      <section id="pelatihan" className="scroll-mt-4">
+      <section id="pelatihan" className="scroll-mt-20">
         <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
           <SectionTitle eyebrow="Info pelatihan" title="Belajar kopi bersama Sudaya" />
           {site.trainings.length ? (
@@ -293,7 +290,7 @@ function SiteSections({ site }: { site: Site }) {
       </section>
 
       {site.donationUrl ? (
-        <section id="sedekah" className="scroll-mt-4 px-4 pb-16 sm:px-6 lg:pb-20">
+        <section id="sedekah" className="scroll-mt-20 px-4 pb-16 sm:px-6 lg:pb-20">
           <div className="mx-auto grid w-full max-w-6xl items-center gap-6 rounded-[2rem] bg-espresso p-8 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
             <div className="flex flex-col gap-3">
               <p className="flex items-center gap-2 text-sm font-medium text-leaf">
@@ -345,7 +342,7 @@ function FooterShell({ site }: { site: Site }) {
     : [];
 
   return (
-    <footer id="kontak" className="scroll-mt-4 border-t bg-cream">
+    <footer id="kontak" className="scroll-mt-20 border-t bg-cream">
       <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr]">
         <div className="flex flex-col gap-4">
           <Brand className="text-2xl" />

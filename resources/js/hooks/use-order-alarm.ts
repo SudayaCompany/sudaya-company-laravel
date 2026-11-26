@@ -42,6 +42,29 @@ let audio: AudioContext | null = null;
 /** Kasir sudah mengetuk "aktifkan suara" di sesi ini: tombolnya tidak ditampilkan lagi di halaman lain. */
 let armedInSession = false;
 
+/** Nyalakan suara; true bila browser mengizinkan (state "running"). */
+function startAudio(): Promise<boolean> {
+  try {
+    const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    audio ??= AudioCtx ? new AudioCtx() : null;
+    const ctx = audio;
+    return ctx ? ctx.resume().then(() => ctx.state === "running", () => false) : Promise.resolve(false);
+  } catch {
+    audio = null;
+    return Promise.resolve(false);
+  }
+}
+
+/** Dipanggil dari interaksi pengguna: suara + izin notifikasi (lalu Web Push) sekaligus. */
+function armAlarm(pushKey: string | null) {
+  void startAudio();
+  if ("Notification" in window) {
+    const permission = Notification.permission === "default" ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    void permission.then(() => syncPush(pushKey));
+  }
+  armedInSession = true;
+}
+
 /** `items` null = data belum ada (umpan belum termuat): jangan anggap semua pesanan baru. */
 export function useNewOrderAlarm(items: AlarmItem[] | null, enabled: boolean) {
   const [fresh, setFresh] = useState<AlarmItem[]>([]);
@@ -125,21 +148,37 @@ export function useNewOrderAlarm(items: AlarmItem[] | null, enabled: boolean) {
   }, [enabled, armed]);
 
   const arm = () => {
-    try {
-      const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      audio ??= AudioCtx ? new AudioCtx() : null;
-      void audio?.resume();
-    } catch {
-      audio = null;
-    }
-    // Izin notifikasi diminta di ketukan ini juga; begitu diberi, perangkat didaftarkan untuk Web Push.
-    if ("Notification" in window) {
-      const permission = Notification.permission === "default" ? Notification.requestPermission() : Promise.resolve(Notification.permission);
-      void permission.then(() => syncPush(pushKey));
-    }
-    armedInSession = true;
+    armAlarm(pushKey);
     setArmed(true);
   };
+
+  // Otomatis, tanpa tombol: bila browser sudah mengizinkan suara (kasir sudah berinteraksi di sesi
+  // ini, mis. saat login), suara langsung aktif; jika belum, sentuhan/tombol pertama di mana saja
+  // mengaktifkannya. Browser tetap melarang suara sebelum ada satu interaksi setelah muat ulang penuh.
+  useEffect(() => {
+    if (!enabled || armed) return;
+    let cancelled = false;
+    if (navigator.userActivation?.hasBeenActive) {
+      void startAudio().then((running) => {
+        if (running && !cancelled) {
+          armedInSession = true;
+          setArmed(true);
+        }
+      });
+    }
+    const onGesture = () => {
+      armAlarm(pushKey);
+      setArmed(true);
+    };
+    const options = { once: true, capture: true } as const;
+    window.addEventListener("pointerdown", onGesture, options);
+    window.addEventListener("keydown", onGesture, options);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pointerdown", onGesture, options);
+      window.removeEventListener("keydown", onGesture, options);
+    };
+  }, [enabled, armed, pushKey]);
 
   return { fresh, armed, arm, acknowledge: () => setFresh([]) };
 }

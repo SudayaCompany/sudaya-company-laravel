@@ -2,13 +2,12 @@
 
 namespace Tests\Live;
 
-use App\Services\Storage\StorageBuckets;
 use App\Support\Database\BaselineSchema;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Database Supabase yang berjalan (dev) dikenali sebagai sudah terpasang, jadi migration
- * schema dasar tidak pernah memasang ulang di sana. Hanya membaca.
+ * Database yang berjalan dikenali sebagai sudah terpasang, jadi migration schema dasar
+ * tidak pernah memasang ulang di sana. Hanya membaca.
  */
 class BaselineSchemaTest extends LiveTestCase
 {
@@ -16,15 +15,17 @@ class BaselineSchemaTest extends LiveTestCase
     {
         $this->assertSame(BaselineSchema::INSTALLED, BaselineSchema::state());
         $this->assertSame([], BaselineSchema::missingPrerequisites());
-        $this->assertTrue((bool) DB::scalar("select relrowsecurity from pg_class where oid = 'public.migrations'::regclass"));
-        $this->assertSame(0, (int) DB::scalar("select count(*) from pg_tables where schemaname = 'public' and not rowsecurity"));
     }
 
-    public function test_bucket_storage_project_sesuai_kebijakan(): void
+    public function test_tanpa_ketergantungan_supabase_dan_fungsi_sinyal_terpasang(): void
     {
-        $buckets = app(StorageBuckets::class);
-
-        $this->assertSame(['ok', 'ok', 'ok'], array_column($buckets->sync(apply: false), 'status'));
-        $this->assertSame([], $buckets->unexpectedPublic());
+        $this->assertNotNull(DB::scalar("select to_regprocedure('public.signal_topic(text)')"));
+        $this->assertNotNull(DB::scalar("select to_regclass('public.auth_links')"));
+        // Tidak ada FK dari schema public ke schema lain (dulu auth.users).
+        $this->assertSame(0, (int) DB::scalar(
+            "select count(*) from pg_constraint c join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
+             join pg_class r on r.oid = c.confrelid join pg_namespace rn on rn.oid = r.relnamespace
+             where c.contype = 'f' and n.nspname = 'public' and rn.nspname <> 'public'"
+        ));
     }
 }

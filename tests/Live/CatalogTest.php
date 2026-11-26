@@ -3,22 +3,25 @@
 namespace Tests\Live;
 
 use App\Exceptions\AccessException;
+use App\Services\Attendance\AttendancePhotoStorage;
 use App\Services\Audit\AuditContext;
 use App\Services\Catalog\CatalogAdmin;
 use App\Services\Catalog\CatalogInput;
 use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
-use App\Services\Catalog\SupabaseMenuImageStorage;
+use App\Services\Inventory\EvidenceStorage;
+use App\Services\Storage\DiskStorage;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 /** Padanan tests/integration/catalog.test.ts, ditambah daftar uji M2 dari owner. */
 class CatalogTest extends LiveTestCase
 {
     public const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-    /** Storage palsu: mencatat upload dan hapus tanpa menyentuh Supabase. */
+    /** Storage palsu: mencatat upload dan hapus tanpa menyentuh disk. */
     private object $storage;
 
     protected function setUp(): void
@@ -446,31 +449,41 @@ class CatalogTest extends LiveTestCase
         $this->assertSame(21000, $after['price']);
     }
 
-    // --- Supabase Storage sungguhan -----------------------------------------------
+    // --- penyimpanan foto di disk VPS ----------------------------------------------
 
-    public function test_upload_lewat_server_publik_bisa_membaca_anon_tidak_bisa_menulis(): void
+    public function test_foto_menu_disimpan_di_disk_publik_tidak_menimpa_dan_bisa_dihapus(): void
     {
         $A = static::$fixture['A'];
-        $storage = new SupabaseMenuImageStorage;
+        Storage::fake('public');
+        $storage = new DiskStorage('public', MenuImages::BUCKET);
         $path = "{$A['id']}/{$A['brandId']}/storage-test.png";
+
         $storage->upload($path, base64_decode(self::TINY_PNG), 'image/png');
+        Storage::disk('public')->assertExists(MenuImages::BUCKET.'/'.$path);
+        $this->assertSame(base64_decode(self::TINY_PNG), $storage->download($path));
+        // Path relatif: foto tampil di domain mana pun aplikasi dibuka (Nginx menyajikan /storage).
+        $this->assertSame('/storage/menu-images/'.$path, MenuImages::url($path));
 
-        $public = Http::get(MenuImages::url($path));
-        $this->assertSame(200, $public->status());
-        $this->assertStringContainsString('image/png', $public->header('Content-Type'));
+        try {
+            $storage->upload($path, 'lain', 'image/png');
+            $this->fail('file yang sudah ada tidak boleh ditimpa');
+        } catch (RuntimeException) {
+            $this->assertSame(base64_decode(self::TINY_PNG), $storage->download($path));
+        }
 
-        $anon = Http::baseUrl(config('services.supabase.url'))->withHeaders(['apikey' => config('services.supabase.publishable_key')])->withToken(config('services.supabase.publishable_key'));
-        $this->assertTrue($anon->withBody(base64_decode(self::TINY_PNG), 'image/png')->post("/storage/v1/object/menu-images/{$A['id']}/{$A['brandId']}/anon.png")->failed());
-        $anon->delete('/storage/v1/object/menu-images', ['prefixes' => [$path]]);
-        $this->assertSame(200, Http::get(MenuImages::url($path).'?masih-ada')->status());
-
-        $storage->remove([$path]);
-        $this->assertNotSame(200, Http::get(MenuImages::url($path).'?setelah-hapus')->status());
+        $storage->remove([$path, "{$A['id']}/{$A['brandId']}/tidak-ada.png"]);
+        Storage::disk('public')->assertMissing(MenuImages::BUCKET.'/'.$path);
+        $this->assertNull($storage->download($path));
     }
 
-    public function test_bucket_selain_menu_images_tidak_ada_yang_publik(): void
+    public function test_foto_absen_dan_bukti_stok_tidak_di_disk_publik(): void
     {
-        $buckets = $this->ctx()->admin()->get('/storage/v1/bucket')->json();
-        $this->assertSame(['menu-images'], array_values(array_map(fn ($b) => $b['id'], array_filter($buckets, fn ($b) => $b['public']))));
+        $this->assertInstanceOf(DiskStorage::class, app(AttendancePhotoStorage::class));
+        $this->assertInstanceOf(DiskStorage::class, app(EvidenceStorage::class));
+        $private = realpath((string) config('filesystems.disks.local.root')) ?: (string) config('filesystems.disks.local.root');
+        $public = realpath((string) config('filesystems.disks.public.root')) ?: (string) config('filesystems.disks.public.root');
+        $this->assertStringStartsNotWith($public, $private);
+        // Tanpa route signed URL bawaan Laravel: foto privat hanya keluar lewat route berizin.
+        $this->assertFalse((bool) config('filesystems.disks.local.serve'));
     }
 }

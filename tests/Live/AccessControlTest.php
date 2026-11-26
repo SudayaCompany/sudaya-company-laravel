@@ -6,8 +6,7 @@ use App\Exceptions\AccessException;
 use App\Services\Audit\AuditContext;
 use App\Services\Audit\AuditLogger;
 use App\Services\Auth\AccessAdmin;
-use App\Services\Auth\AuthAdmin;
-use App\Services\Auth\SupabaseAuthAdmin;
+use App\Services\Auth\AuthLinks;
 use App\Support\Access\Rbac;
 use Illuminate\Support\Facades\DB;
 
@@ -51,29 +50,6 @@ class AccessControlTest extends LiveTestCase
         return static::$fixture[$name]['id'];
     }
 
-    private function fakeAuthAdmin(): AuthAdmin
-    {
-        return new class implements AuthAdmin
-        {
-            public array $banned = [];
-
-            public function createInvite(string $email, string $fullName): array
-            {
-                throw new \LogicException('tidak dipakai');
-            }
-
-            public function createRecovery(string $email): string
-            {
-                return 'hash-'.md5($email);
-            }
-
-            public function setBanned(string $userId, bool $banned): void
-            {
-                $this->banned[] = [$userId, $banned];
-            }
-        };
-    }
-
     private function expectAccess(string $reason, callable $call): void
     {
         try {
@@ -101,7 +77,7 @@ class AccessControlTest extends LiveTestCase
         ], $this->audit()));
         $this->expectAccess('not_found', fn () => $this->admin()->setUserActive($this->actor('superA'), [
             'userId' => $this->id('baristaB'), 'isActive' => false,
-        ], $this->audit(), $this->fakeAuthAdmin()));
+        ], $this->audit()));
     }
 
     public function test_tidak_bisa_memakai_role_atau_outlet_company_b(): void
@@ -148,14 +124,14 @@ class AccessControlTest extends LiveTestCase
     {
         $this->expectAccess('forbidden', fn () => $this->admin()->setUserActive($this->actor('baristaA'), [
             'userId' => $this->id('cashierA'), 'isActive' => false,
-        ], $this->audit(), $this->fakeAuthAdmin()));
+        ], $this->audit()));
     }
 
     public function test_tidak_bisa_mengubah_akses_akun_sendiri(): void
     {
         $this->expectAccess('forbidden', fn () => $this->admin()->setUserActive($this->actor('superA'), [
             'userId' => $this->id('superA'), 'isActive' => false,
-        ], $this->audit(), $this->fakeAuthAdmin()));
+        ], $this->audit()));
     }
 
     public function test_manager_outlet_dengan_user_manage_hanya_memberi_role_yang_ia_punya(): void
@@ -223,22 +199,22 @@ class AccessControlTest extends LiveTestCase
     public function test_menonaktifkan_dan_mengaktifkan_user(): void
     {
         $A = static::$fixture['A'];
-        $authAdmin = $this->fakeAuthAdmin();
         $this->admin()->setUserActive($this->actor('superA'), [
             'userId' => $this->id('baristaA'), 'isActive' => false, 'reason' => 'test',
-        ], $this->audit(), $authAdmin);
+        ], $this->audit());
         $this->assertFalse((bool) DB::table('users')->where('id', $this->id('baristaA'))->value('is_active'));
-        $this->assertSame([[$this->id('baristaA'), true]], $authAdmin->banned);
+        // Akun nonaktif langsung tertolak: guard memuat ulang user di setiap request.
+        $this->assertFalse($this->actor('baristaA')->isStaffActive());
 
         $this->admin()->setUserActive($this->actor('superA'), [
             'userId' => $this->id('baristaA'), 'isActive' => true,
-        ], $this->audit(), $authAdmin);
+        ], $this->audit());
         $this->assertSame(2, $this->ctx()->countAudit($A['id'], 'user.status_changed', $this->id('baristaA')));
 
         // Status yang sama tidak menulis audit ulang.
         $this->admin()->setUserActive($this->actor('superA'), [
             'userId' => $this->id('baristaA'), 'isActive' => true,
-        ], $this->audit(), $authAdmin);
+        ], $this->audit());
         $this->assertSame(2, $this->ctx()->countAudit($A['id'], 'user.status_changed', $this->id('baristaA')));
     }
 
@@ -269,35 +245,26 @@ class AccessControlTest extends LiveTestCase
         ], $this->audit()));
     }
 
-    // --- undang staf (Supabase Auth Admin sungguhan) ----------------------------
+    // --- undang staf -------------------------------------------------------------
 
     public function test_membuat_undangan_menghubungkan_role_dan_menolak_email_duplikat(): void
     {
         $A = static::$fixture['A'];
         $input = ['email' => $this->ctx()->newEmail(), 'fullName' => 'Staf Undangan', 'roleId' => $A['roles']['barista'], 'outletId' => $A['outletId']];
 
-        $result = $this->admin()->inviteStaff($this->actor('superA'), $input, $this->audit(), app(SupabaseAuthAdmin::class));
-        $this->assertSame('invited', $result['status']);
-        $this->assertGreaterThan(10, strlen($result['hashedToken']));
-        $this->assertSame($A['id'], DB::table('users')->where('id', $result['userId'])->value('company_id'));
+        $result = $this->admin()->inviteStaff($this->actor('superA'), $input, $this->audit());
+        $this->assertGreaterThan(30, strlen($result['token']));
+        $user = DB::table('users')->where('id', $result['userId'])->first(['company_id', 'email', 'password']);
+        $this->assertSame([$A['id'], $input['email'], null], [$user->company_id, $user->email, $user->password], 'password baru dibuat staf lewat link');
         $this->assertSame(1, $this->ctx()->countAudit($A['id'], 'user.invited', $result['userId']));
-        $this->assertStringNotContainsString($result['hashedToken'], (string) DB::table('audit_logs')->where('entity_id', $result['userId'])->value('after'));
+        $this->assertStringNotContainsString($result['token'], (string) DB::table('audit_logs')->where('entity_id', $result['userId'])->value('after'));
+        // Database hanya menyimpan hash token.
+        $this->assertFalse(DB::table('auth_links')->where('token_hash', $result['token'])->exists());
+        $this->assertSame($result['userId'], app(AuthLinks::class)->consume($result['token']));
 
         $this->expectAccess('conflict', fn () => $this->admin()->inviteStaff($this->actor('superA'), [
             ...$input, 'email' => strtoupper($input['email']),
-        ], $this->audit(), app(SupabaseAuthAdmin::class)));
-    }
-
-    public function test_akun_auth_yang_sudah_ada_langsung_dihubungkan(): void
-    {
-        $A = static::$fixture['A'];
-        $account = $this->ctx()->createAuthAccount(false);
-        $result = $this->admin()->inviteStaff($this->actor('superA'), [
-            'email' => $account['email'], 'fullName' => 'Staf Lama', 'roleId' => $A['roles']['cashier'], 'outletId' => null,
-        ], $this->audit(), $this->fakeAuthAdmin());
-
-        $this->assertSame(['status' => 'linked', 'userId' => $account['id']], $result);
-        $this->assertSame(1, $this->ctx()->countAudit($A['id'], 'user.linked', $account['id']));
+        ], $this->audit()));
     }
 
     public function test_barista_tidak_bisa_mengundang_staf(): void
@@ -305,16 +272,70 @@ class AccessControlTest extends LiveTestCase
         $A = static::$fixture['A'];
         $this->expectAccess('forbidden', fn () => $this->admin()->inviteStaff($this->actor('baristaA'), [
             'email' => $this->ctx()->newEmail(), 'fullName' => 'Staf Baru', 'roleId' => $A['roles']['barista'], 'outletId' => $A['outletId'],
-        ], $this->audit(), app(SupabaseAuthAdmin::class)));
+        ], $this->audit()));
     }
 
-    public function test_ban_dan_unban_di_supabase_auth_berjalan(): void
+    public function test_hapus_akun_hanya_bila_belum_pernah_dipakai(): void
     {
-        $authAdmin = app(SupabaseAuthAdmin::class);
-        $authAdmin->setBanned($this->id('cashierA'), true);
-        $this->assertNotNull(DB::table('auth.users')->where('id', $this->id('cashierA'))->value('banned_until'));
-        $authAdmin->setBanned($this->id('cashierA'), false);
-        $this->assertNull(DB::table('auth.users')->where('id', $this->id('cashierA'))->value('banned_until'));
+        $A = static::$fixture['A'];
+        $invited = $this->admin()->inviteStaff($this->actor('superA'), [
+            'email' => $this->ctx()->newEmail(), 'fullName' => 'Salah Buat', 'roleId' => $A['roles']['barista'], 'outletId' => $A['outletId'],
+        ], $this->audit());
+        $row = collect($this->admin()->listCompanyUsers($this->actor('superA')))->firstWhere('id', $invited['userId']);
+        $this->assertTrue($row['deletable']);
+
+        // Barista tidak boleh menghapus akun.
+        $this->expectAccess('forbidden', fn () => $this->admin()->deleteUser($this->actor('baristaA'), ['userId' => $invited['userId']], $this->audit()));
+
+        $this->admin()->deleteUser($this->actor('superA'), ['userId' => $invited['userId']], $this->audit());
+        $this->assertFalse(DB::table('users')->where('id', $invited['userId'])->exists());
+        $this->assertFalse(DB::table('auth_links')->where('user_id', $invited['userId'])->exists(), 'link undangan ikut terhapus');
+        $this->assertTrue(DB::table('audit_logs')->where('action', 'user.deleted')->where('entity_id', $invited['userId'])->exists());
+
+        // Akun yang pernah jadi pelaku (mis. sudah login) hanya bisa dinonaktifkan.
+        app(AuditLogger::class)->record([
+            'company_id' => $A['id'], 'actor_id' => $this->id('cashierA'), 'action' => 'auth.login', 'entity_type' => 'user', 'entity_id' => $this->id('cashierA'),
+        ], $this->audit());
+        $this->expectAccess('conflict', fn () => $this->admin()->deleteUser($this->actor('superA'), ['userId' => $this->id('cashierA')], $this->audit()));
+        $this->assertTrue(DB::table('users')->where('id', $this->id('cashierA'))->exists());
+    }
+
+    public function test_ubah_nama_dan_email_akun(): void
+    {
+        $A = static::$fixture['A'];
+        $invited = $this->admin()->inviteStaff($this->actor('superA'), [
+            'email' => $this->ctx()->newEmail(), 'fullName' => 'Salah Ketik', 'roleId' => $A['roles']['barista'], 'outletId' => $A['outletId'],
+        ], $this->audit());
+        $email = $this->ctx()->newEmail();
+        $edit = fn (string $actor, array $values) => $this->admin()->updateUser($this->actor($actor), ['userId' => $invited['userId'], 'fullName' => 'Nama Benar', 'email' => $email, ...$values], $this->audit());
+
+        $this->expectAccess('forbidden', fn () => $edit('baristaA', []));
+        $this->expectAccess('invalid', fn () => $edit('superA', ['email' => 'bukan-email']));
+        // Email akun lain (beda huruf besar/kecil tetap dianggap sama) ditolak.
+        $this->expectAccess('conflict', fn () => $edit('superA', ['email' => strtoupper(static::$fixture['cashierA']['email'])]));
+        $this->expectAccess('forbidden', fn () => $this->admin()->updateUser($this->actor('superA'), ['userId' => $this->id('superA'), 'fullName' => 'Saya', 'email' => $email], $this->audit()));
+
+        $edit('superA', ['email' => '  '.strtoupper($email).' ']);
+        $row = DB::table('users')->where('id', $invited['userId'])->first();
+        $this->assertSame(['Nama Benar', $email], [$row->full_name, $row->email]);
+        $this->assertTrue(DB::table('audit_logs')->where('action', 'user.updated')->where('entity_id', $invited['userId'])->exists());
+    }
+
+    public function test_link_sekali_pakai_kedaluwarsa_dan_link_baru_membatalkan_yang_lama(): void
+    {
+        $links = app(AuthLinks::class);
+        $userId = $this->id('managerA');
+
+        $first = $links->create($userId, 'recovery');
+        $second = $links->create($userId, 'recovery');
+        $this->assertNull($links->consume($first), 'link lama yang belum dipakai dibatalkan');
+        $this->assertSame($userId, $links->consume($second));
+        $this->assertNull($links->consume($second), 'link hanya bisa dipakai sekali');
+
+        $expired = $links->create($userId, 'invite');
+        DB::table('auth_links')->where('user_id', $userId)->where('type', 'invite')->update(['expires_at' => now()->subMinute()]);
+        $this->assertNull($links->consume($expired));
+        $this->assertNull($links->consume('token-palsu'));
     }
 
     // --- reset password oleh admin (GL-5) ---------------------------------------
@@ -322,12 +343,13 @@ class AccessControlTest extends LiveTestCase
     public function test_link_reset_password_hanya_untuk_akun_yang_didominasi(): void
     {
         $A = static::$fixture['A'];
-        $token = $this->admin()->createRecoveryLink($this->actor('superA'), ['userId' => $this->id('cashierA')], $this->audit(), app(SupabaseAuthAdmin::class));
-        $this->assertGreaterThan(10, strlen($token));
+        $token = $this->admin()->createRecoveryLink($this->actor('superA'), ['userId' => $this->id('cashierA')], $this->audit());
+        $this->assertGreaterThan(30, strlen($token));
         $this->assertSame(1, $this->ctx()->countAudit($A['id'], 'user.recovery_link_created', $this->id('cashierA')));
+        $this->assertSame($this->id('cashierA'), app(AuthLinks::class)->consume($token));
 
-        $this->expectAccess('forbidden', fn () => $this->admin()->createRecoveryLink($this->actor('baristaA'), ['userId' => $this->id('cashierA')], $this->audit(), $this->fakeAuthAdmin()));
-        $this->expectAccess('forbidden', fn () => $this->admin()->createRecoveryLink($this->actor('superA'), ['userId' => $this->id('superA')], $this->audit(), $this->fakeAuthAdmin()));
-        $this->expectAccess('not_found', fn () => $this->admin()->createRecoveryLink($this->actor('superA'), ['userId' => $this->id('baristaB')], $this->audit(), $this->fakeAuthAdmin()));
+        $this->expectAccess('forbidden', fn () => $this->admin()->createRecoveryLink($this->actor('baristaA'), ['userId' => $this->id('cashierA')], $this->audit()));
+        $this->expectAccess('forbidden', fn () => $this->admin()->createRecoveryLink($this->actor('superA'), ['userId' => $this->id('superA')], $this->audit()));
+        $this->expectAccess('not_found', fn () => $this->admin()->createRecoveryLink($this->actor('superA'), ['userId' => $this->id('baristaB')], $this->audit()));
     }
 }

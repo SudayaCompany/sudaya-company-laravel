@@ -54,6 +54,7 @@ type KdsOrder = {
   paymentStatus: string;
   /** Bayar saat diantar: masuk antrean sebelum lunas, uang diterima barista di meja. */
   payOnDelivery: boolean;
+  meeting?: boolean;
   total: number;
   paidAt: string | null;
   queuedAt: string | null;
@@ -169,7 +170,7 @@ export default function KdsPage({ outlet, outlets, orders, awaiting = [], canUpd
             className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-brand-soft px-4 text-base font-semibold text-brand-strong"
             data-testid="alarm-arm"
           >
-            <Volume2Icon className="size-5" aria-hidden /> Ketuk untuk mengaktifkan suara & notifikasi pesanan baru
+            <Volume2Icon className="size-5" aria-hidden /> Ketuk di mana saja untuk mengaktifkan suara & notifikasi pesanan baru
           </button>
         ) : null}
         {alarm.fresh.length > 0 ? (
@@ -366,7 +367,7 @@ function OrderCard({
           <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm">
             <span className="rounded-md bg-secondary px-1.5 py-0.5 text-xs font-semibold">{CHANNEL_LABELS[order.channel]}</span>
             <span className={order.channel === "qr_table" && order.type === "dine_in" ? "rounded-md bg-brand px-1.5 py-0.5 text-xs font-bold text-brand-foreground" : "font-medium"}>
-              {order.channel === "qr_table" && order.type === "dine_in" ? "ANTAR KE MEJA" : ORDER_TYPE_LABELS[order.type]}
+              {order.meeting ? "RAPAT" : order.channel === "qr_table" && order.type === "dine_in" ? "ANTAR KE MEJA" : ORDER_TYPE_LABELS[order.type]}
             </span>
             {order.tableNumber ? <span className="font-semibold">· Meja {order.tableNumber}</span> : null}
           </p>
@@ -378,12 +379,12 @@ function OrderCard({
           {unpaid ? (
             <p className="mt-1 inline-flex rounded-md bg-warning px-1.5 py-0.5 text-xs font-bold text-warning-foreground" data-testid="kds-unpaid">
               BELUM BAYAR · {formatRupiah(order.total)}
-              {order.customRequest?.status === "pending" ? " + request" : ""} · tunai saat diantar
+              {order.customRequest?.status === "pending" ? " + request" : ""} · {order.meeting ? "tagihan rapat, bayar setelah rapat" : "tunai saat diantar"}
             </p>
           ) : order.payOnDelivery ? (
             <p className="mt-1 inline-flex rounded-md bg-success px-1.5 py-0.5 text-xs font-bold text-success-foreground">LUNAS</p>
           ) : null}
-          {order.status === "ready" ? <WhatsAppReady order={order} cashDue={unpaid ? formatRupiah(order.total) : null} /> : null}
+          {order.status === "ready" ? <WhatsAppReady order={order} cashDue={unpaid && !order.meeting ? formatRupiah(order.total) : null} /> : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span

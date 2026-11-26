@@ -60,7 +60,9 @@ class OutletInputTest extends TestCase
 
     public function test_daftar_meja_dipisah_dinormalkan_dan_tanpa_duplikat(): void
     {
-        $this->assertSame(['T01', 'T02', 'VIP-1', 'T10'], OutletInput::tableNumbers(" t01, T02\nvip-1;t01  T10 "));
+        $this->assertSame(['T01', 'T02', 'VIP-1', 'T10'], OutletInput::tableNumbers(" t01, T02\nvip-1;t01 ;T10 "));
+        // Spasi bagian dari nama: satu meja, bukan dua.
+        $this->assertSame(['RUANG RAPAT', 'T03'], OutletInput::tableNumbers('Ruang   Rapat, t03'));
     }
 
     public function test_daftar_meja_ditolak(): void
@@ -68,7 +70,8 @@ class OutletInputTest extends TestCase
         $this->assertSame('Isi nomor meja.', self::error(fn () => OutletInput::tableNumbers(' , ')));
         $this->assertSame('Isi nomor meja.', self::error(fn () => OutletInput::tableNumbers(null)));
         $this->assertStringContainsString('"MEJA#1" tidak valid', self::error(fn () => OutletInput::tableNumbers('MEJA#1')));
-        $this->assertStringContainsString('"ABCDEFGHIJK" tidak valid', self::error(fn () => OutletInput::tableNumbers('ABCDEFGHIJK')));
+        $this->assertStringContainsString('tidak valid', self::error(fn () => OutletInput::tableNumbers(str_repeat('A', 31))));
+        $this->assertStringContainsString('"-T1" tidak valid', self::error(fn () => OutletInput::tableNumbers('-T1')));
         $this->assertSame('Maksimal 50 meja sekali tambah.', self::error(fn () => OutletInput::tableNumbers(implode(',', array_map(fn ($i) => "T{$i}", range(1, 51))))));
     }
 }

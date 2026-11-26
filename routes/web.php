@@ -59,12 +59,14 @@ Route::get('/order', [OrderController::class, 'show']);
 Route::post('/order/quote', [OrderController::class, 'quote']);
 Route::post('/order/checkout', CheckoutController::class);
 Route::get('/order/status/{order}', OrderStatusController::class);
+Route::get('/order/status/{order}/invoice', [OrderStatusController::class, 'invoice']);
 Route::get('/kiosk', [OrderController::class, 'kiosk']);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store']);
 Route::post('/logout', LogoutController::class);
-Route::get('/auth/confirm', ConfirmController::class);
+Route::get('/auth/confirm', [ConfirmController::class, 'show']);
+Route::post('/auth/confirm', [ConfirmController::class, 'store']);
 
 Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
     Route::get('/auth/set-password', [SetPasswordController::class, 'show']);
@@ -188,6 +190,8 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::post('/users/assign-role', [UserController::class, 'assignRole']);
             Route::post('/users/revoke-role', [UserController::class, 'revokeRole']);
             Route::post('/users/set-active', [UserController::class, 'setActive']);
+            Route::post('/users/update', [UserController::class, 'update']);
+            Route::post('/users/delete', [UserController::class, 'destroy']);
             Route::post('/users/recovery', [UserController::class, 'recovery']);
 
             Route::get('/roles', [RoleController::class, 'index']);
@@ -205,6 +209,8 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::post('/outlets/{outlet}/ordering', [OutletController::class, 'updateOrdering']);
             Route::post('/outlets/{outlet}/tables', [OutletController::class, 'storeTables']);
             Route::patch('/outlet-tables/{table}', [OutletController::class, 'updateTable']);
+            Route::patch('/outlet-tables/{table}/name', [OutletController::class, 'renameTable']);
+            Route::delete('/outlet-tables/{table}', [OutletController::class, 'destroyTable']);
 
             Route::get('/categories', [CategoryController::class, 'index']);
             Route::post('/categories', [CategoryController::class, 'store']);

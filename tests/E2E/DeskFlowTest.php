@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Psr\Http\Message\ResponseInterface;
 use Tests\Live\LiveContext;
+use Tests\Unit\QrisTest;
 
 /**
  * Pesanan meja kantor lewat HTTP sungguhan: admin mengunggah QRIS (biaya antar dihapus 11 November
@@ -102,10 +103,32 @@ class DeskFlowTest extends ServerTestCase
 
         // Payload persis seperti browser (FormData: boolean menjadi "0").
         $png = "\x89PNG\r\n\x1a\n".str_repeat('q', 256);
-        $flash = $this->flash($admin, $admin->multipart("/admin/outlets/{$outletId}/ordering", ['removeQris' => '0'], ['qris' => ['name' => 'qris.png', 'bytes' => $png, 'type' => 'image/png']]));
-        $this->assertSame('QRIS outlet disimpan; QRIS aktif untuk pelanggan.', $flash['success'] ?? null);
+        $flash = $this->flash($admin, $admin->multipart("/admin/outlets/{$outletId}/ordering", ['removeQris' => '0', 'qrisPayload' => QrisTest::staticQris()], ['qris' => ['name' => 'qris.png', 'bytes' => $png, 'type' => 'image/png']]));
+        $this->assertSame('QRIS outlet disimpan; nominal pesanan terisi otomatis saat pelanggan scan.', $flash['success'] ?? null);
         $this->assertNotNull(Browser::page($admin->get("/admin/outlets/{$outletId}"))['props']['outlet']['qrisImageUrl']);
         $this->assertSame(403, $this->login($this->f('cashier'))->get("/admin/outlets/{$outletId}")->getStatusCode());
+    }
+
+    public function test_kasir_terima_qris_di_kasir(): void
+    {
+        $cashier = $this->login($this->f('cashier'));
+        $this->assertTrue(Browser::page($cashier->get('/pos'))['props']['qrisEnabled']);
+        $created = $cashier->json('/pos/orders', ['outletId' => $this->f('A')['outletId'], 'checkout' => [
+            'idempotencyKey' => (string) Str::uuid(), 'type' => 'takeaway', 'paymentMethod' => 'qris',
+            'lines' => [['productId' => $this->f('latte'), 'modifierIds' => [], 'quantity' => 1]],
+        ], 'tenderedAmount' => null]);
+        $body = json_decode((string) $created->getBody(), true);
+        $this->assertSame([201, null], [$created->getStatusCode(), $body['orderNumber']], (string) $created->getBody());
+        // QR bernominal untuk ditunjukkan ke pelanggan (tag 54 = 24000).
+        $this->assertStringContainsString('540524000', $body['qris']['payload']);
+
+        $paid = $cashier->json("/pos/orders/{$body['orderId']}/confirm-qris", []);
+        $result = json_decode((string) $paid->getBody(), true);
+        $this->assertTrue($result['ok'], (string) $paid->getBody());
+        $this->assertNotNull($result['orderNumber']);
+        $payment = DB::table('payments')->where('order_id', $body['orderId'])->where('status', 'paid')->first();
+        // QRIS tidak masuk laci kas.
+        $this->assertSame(['qris', null], [$payment->method, $payment->cash_session_id]);
     }
 
     public function test_pesan_qris_dari_meja_dikonfirmasi_barista(): void
@@ -122,6 +145,7 @@ class DeskFlowTest extends ServerTestCase
         // tampil sampai kasir mengisi harganya (total final dulu, baru bayar).
         $this->assertSame(['text' => 'Teh tarik 1 gelas', 'status' => 'pending', 'price' => null], $status['customRequest']);
         $this->assertNull($status['qrisImageUrl']);
+        $this->assertNull(Browser::page($guest->get("/order/status/{$body['orderId']}/invoice"))['props']['order'], 'invoice belum ada sebelum lunas');
         $this->assertSame([null, 'Teh tarik 1 gelas'], array_values((array) DB::table('orders')->where('id', $body['orderId'])->first(['notes', 'custom_request'])));
 
         $barista = $this->login($this->f('cashier'));
@@ -152,6 +176,13 @@ class DeskFlowTest extends ServerTestCase
 
         $after = Browser::page($guest->get("/order/status/{$body['orderId']}"))['props']['order'];
         $this->assertSame(['queued', null], [$after['status'], $after['qrisImageUrl']]);
+
+        // Invoice digital setelah lunas, hanya dari perangkat pemesan.
+        $invoice = Browser::page($guest->get("/order/status/{$body['orderId']}/invoice"));
+        $this->assertSame('order/invoice', $invoice['component']);
+        $this->assertSame([60_000, 'qris', 'L2-07'], [$invoice['props']['order']['total'], $invoice['props']['order']['paymentMethod'], $invoice['props']['order']['tableNumber']]);
+        $this->assertNotNull($invoice['props']['order']['paidAt']);
+        $this->assertNull(Browser::page($this->browser()->get("/order/status/{$body['orderId']}/invoice"))['props']['order'], 'perangkat lain tidak bisa membuka invoice');
     }
 
     public function test_antar_ke_meja_tunai_dibayar_ke_kasir_saat_diantar(): void
@@ -198,5 +229,52 @@ class DeskFlowTest extends ServerTestCase
         $barista->get('/kds');
         $this->flash($barista, $barista->post("/kds/orders/{$body['orderId']}/status", ['from' => 'ready', 'to' => 'completed']));
         $this->assertSame('completed', DB::table('orders')->where('id', $body['orderId'])->value('status'));
+    }
+
+    /** Meja rapat (25 November 2026): langsung diproses, invoice langsung terbit, dibayar setelah rapat. */
+    public function test_meja_rapat_invoice_langsung_terbit_dibayar_setelah_rapat(): void
+    {
+        $A = $this->f('A');
+        $admin = $this->login($this->f('admin'));
+        $admin->get("/admin/outlets/{$A['outletId']}");
+        $this->flash($admin, $admin->post("/admin/outlets/{$A['outletId']}/tables", ['numbers' => 'Ruang Rapat 1', 'isMeeting' => true]));
+        $tables = collect(Browser::page($admin->get("/admin/outlets/{$A['outletId']}"))['props']['tables']);
+        $this->assertTrue($tables->firstWhere('number', 'RUANG RAPAT 1')['isMeeting']);
+        $this->assertFalse($tables->firstWhere('number', 'L2-07')['isMeeting'], 'meja lama tetap personal');
+
+        $guest = $this->browser();
+        $this->assertTrue(Browser::page($guest->get("/order?outlet={$A['outletCode']}&table=RUANG%20RAPAT%201"))['props']['meeting']);
+        $this->assertFalse(Browser::page($this->browser()->get("/order?outlet={$A['outletCode']}&table=L2-07"))['props']['meeting']);
+        // Tanpa lantai/bagian meja: cukup nama ruang rapat.
+        $body = $this->checkout($guest, ['tableNumber' => 'RUANG RAPAT 1', 'floor' => null, 'area' => null, 'paymentMethod' => 'cash', 'customRequest' => null]);
+
+        $status = Browser::page($guest->get("/order/status/{$body['orderId']}"))['props']['order'];
+        $this->assertSame(['queued', 'pending', true, true], [$status['status'], $status['paymentStatus'], $status['payOnDelivery'], $status['meeting']]);
+        $invoice = Browser::page($guest->get("/order/status/{$body['orderId']}/invoice"))['props']['order'];
+        $this->assertSame([48_000, 'pending', 'RUANG RAPAT 1', null], [$invoice['total'], $invoice['paymentStatus'], $invoice['tableNumber'], $invoice['paidAt']], 'invoice belum lunas langsung terbit');
+        $this->assertNull(Browser::page($this->browser()->get("/order/status/{$body['orderId']}/invoice"))['props']['order'], 'perangkat lain tidak bisa membuka invoice');
+
+        $cashier = $this->login($this->f('cashier'));
+        $card = collect(Browser::page($cashier->get('/kds'))['props']['orders'])->firstWhere('id', $body['orderId']);
+        $this->assertSame(['pending', true], [$card['paymentStatus'], $card['meeting']]);
+        foreach ([['queued', 'preparing'], ['preparing', 'ready']] as [$from, $to]) {
+            $cashier->get('/kds');
+            $this->flash($cashier, $cashier->post("/kds/orders/{$body['orderId']}/status", ['from' => $from, 'to' => $to]));
+        }
+        $cashier->get('/kds');
+        $blocked = $this->flash($cashier, $cashier->post("/kds/orders/{$body['orderId']}/status", ['from' => 'ready', 'to' => 'completed']));
+        $this->assertStringContainsString('Terima pembayaran dulu', $blocked['error'] ?? '', 'tagihan rapat tetap terlacak sampai dibayar');
+
+        $this->assertTrue(Browser::page($cashier->get("/pos/orders/{$body['orderId']}"))['props']['order']['meeting']);
+        $this->flash($cashier, $cashier->post("/pos/orders/{$body['orderId']}/pay", ['tenderedAmount' => 50_000]));
+        $paid = Browser::page($guest->get("/order/status/{$body['orderId']}/invoice"))['props']['order'];
+        $this->assertSame('paid', $paid['paymentStatus']);
+        $this->assertNotNull($paid['paidAt']);
+
+        // Admin bisa mengembalikan meja ke personal.
+        $tableId = $tables->firstWhere('number', 'RUANG RAPAT 1')['id'];
+        $admin->get("/admin/outlets/{$A['outletId']}");
+        $this->flash($admin, $admin->post("/admin/outlet-tables/{$tableId}", ['isMeeting' => false], method: 'PATCH'));
+        $this->assertFalse((bool) DB::table('outlet_tables')->where('id', $tableId)->value('is_meeting'));
     }
 }

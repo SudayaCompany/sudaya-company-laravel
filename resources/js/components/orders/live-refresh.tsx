@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { type RealtimeState, useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import { cn } from "@/lib/utils";
 
-// "Langsung" = sinyal Supabase Realtime; "Cek berkala" = cadangan polling bila Realtime tidak tersambung.
+// "Langsung" = sinyal /api/signal tiap 3 detik; "Cek berkala" = cadangan muat ulang penuh bila sinyal gagal.
 const LABELS = {
   live: { text: "Langsung", dot: "bg-success", hint: "Pesanan baru tampil otomatis tanpa muat ulang." },
   polling: { text: "Cek berkala", dot: "bg-warning", hint: "Koneksi langsung terputus; data diperbarui setiap beberapa detik." },

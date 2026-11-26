@@ -116,7 +116,7 @@ export function PosLayout({
           className="flex min-h-11 w-full items-center justify-center gap-2 border-b border-brand/40 bg-brand-soft px-4 text-sm font-semibold text-brand-strong print:hidden"
           data-testid="alarm-arm-bar"
         >
-          <Volume2Icon className="size-4" aria-hidden /> Ketuk untuk mengaktifkan suara pesanan baru
+          <Volume2Icon className="size-4" aria-hidden /> Ketuk di mana saja untuk mengaktifkan suara pesanan baru
         </button>
       ) : null}
       {alarmEnabled && alarm.fresh.length > 0 ? (

@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 /**
  * Pemeriksaan kesehatan sistem: konfigurasi, server, database, job otomatis, data awal,
- * Supabase (login & storage), cron, backup, dan error log. Hanya membaca.
+ * penyimpanan foto, cron, backup, dan error log. Hanya membaca.
  * Dipakai setelah deploy dan saat perawatan rutin (docs/PANDUAN_SUPERADMIN.md).
  */
 class DoctorCommand extends Command

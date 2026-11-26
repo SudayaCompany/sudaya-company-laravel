@@ -56,6 +56,8 @@ type CartContextValue = {
   channel: PublicChannel;
   mode: StorefrontMode;
   table: string | null;
+  /** Meja rapat: tanpa pilih bayar, invoice langsung terbit, dibayar setelah rapat. */
+  meeting: boolean;
   qrisAvailable: boolean;
   lines: CartLine[];
   quote: CartQuote | null;
@@ -81,6 +83,7 @@ function CartProvider({
   channel,
   mode,
   table,
+  meeting,
   qrisAvailable,
   children,
 }: {
@@ -88,6 +91,7 @@ function CartProvider({
   channel: PublicChannel;
   mode: StorefrontMode;
   table: string | null;
+  meeting: boolean;
   qrisAvailable: boolean;
   children: React.ReactNode;
 }) {
@@ -112,6 +116,7 @@ function CartProvider({
       channel,
       mode,
       table,
+      meeting,
       qrisAvailable,
       lines,
       quote: lines.length === 0 ? null : quote?.for === linesKey ? quote.value : null,
@@ -130,7 +135,7 @@ function CartProvider({
       remove: (index) => save(lines.filter((_, i) => i !== index)),
       clear: () => save([]),
     }),
-    [outlet, channel, mode, table, qrisAvailable, lines, linesKey, quote, save],
+    [outlet, channel, mode, table, meeting, qrisAvailable, lines, linesKey, quote, save],
   );
 
   return <CartContext value={value}>{children}</CartContext>;
@@ -142,11 +147,13 @@ export function StorefrontView({
   table,
   channel,
   mode = "order",
+  meeting = false,
 }: {
   storefront: Storefront;
   table: string | null;
   channel: PublicChannel;
   mode?: StorefrontMode;
+  meeting?: boolean;
 }) {
   const kiosk = mode === "kiosk";
   const [openProduct, setOpenProduct] = useState<StorefrontProduct | null>(null);
@@ -167,6 +174,7 @@ export function StorefrontView({
       channel={channel}
       mode={mode}
       table={table}
+      meeting={meeting}
       qrisAvailable={storefront.outlet.qrisAvailable ?? false}
     >
       <Head title={kiosk ? "Kiosk" : "Menu"} />
@@ -623,6 +631,7 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
   const typeLabel = (t: OrderType) => (desk ? (t === "dine_in" ? "Antar ke meja" : "Ambil di counter") : ORDER_TYPE_LABELS[t]);
   const [payment, setPayment] = useState<"cash" | "qris">("cash");
   const total = cart.quote?.ok ? cart.quote.total : null;
+  const meetingBill = cart.meeting && type === "dine_in";
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -640,7 +649,7 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
       invalid("Isi nama dan department Anda.", nameOk ? "department" : "customerName");
       return;
     }
-    if (desk && type === "dine_in" && (!text("floor") || !text("area"))) {
+    if (desk && type === "dine_in" && !cart.meeting && (!text("floor") || !text("area"))) {
       invalid("Isi lantai dan bagian/area meja agar pesanan bisa diantar.", text("floor") ? "area" : "floor");
       return;
     }
@@ -657,13 +666,14 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           customerPhone: text("customerPhone"),
           tableNumber: type === "dine_in" ? text("tableNumber") : undefined,
           locationNote: type === "dine_in" && !desk ? text("locationNote") : undefined,
-          floor: type === "dine_in" && desk ? text("floor") : undefined,
-          area: type === "dine_in" && desk ? text("area") : undefined,
+          floor: type === "dine_in" && desk && !cart.meeting ? text("floor") : undefined,
+          area: type === "dine_in" && desk && !cart.meeting ? text("area") : undefined,
           department: text("department"),
           deliveryAddress: type === "delivery" ? text("deliveryAddress") : undefined,
           notes: text("notes"),
           customRequest: text("customRequest"),
-          paymentMethod: payment,
+          // Meja rapat: metode dipilih saat bayar setelah rapat; server tidak memakainya untuk antrean.
+          paymentMethod: meetingBill ? "cash" : payment,
           lines: cart.lines.map((l) => ({ productId: l.productId, modifierIds: l.modifierIds, quantity: l.quantity, notes: l.notes ?? undefined })),
         },
       });
@@ -693,7 +703,9 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
         </div>
         <SheetDescription>
           {desk
-            ? type === "dine_in"
+            ? meetingBill
+              ? "Isi nama dan department. Pesanan diantar ke ruang rapat, tagihan dibayar setelah rapat."
+              : type === "dine_in"
               ? "Isi nama, department, lantai, dan bagian meja agar pesanan bisa diantar ke meja Anda."
               : "Isi nama dan department. Pesanan diambil sendiri di counter."
             : "Isi data pemesan. Pembayaran dikonfirmasi kasir."}
@@ -727,7 +739,7 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           <div className={cn("flex flex-col gap-3", desk && "rounded-2xl border border-espresso/15 bg-espresso/5 p-3")}>
             {desk ? (
               <p className="flex items-center gap-2 text-sm font-semibold">
-                <MapPinIcon className="size-4 text-espresso" aria-hidden /> Diantar ke meja Anda
+                <MapPinIcon className="size-4 text-espresso" aria-hidden /> {cart.meeting ? "Diantar ke ruang rapat" : "Diantar ke meja Anda"}
               </p>
             ) : null}
             <div className="flex flex-col gap-1.5">
@@ -738,12 +750,12 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
                 defaultValue={cart.table ?? ""}
                 // QR meja: nomor meja dari QR yang sudah divalidasi, tidak diketik ulang.
                 readOnly={cart.channel === "qr_table"}
-                maxLength={10}
+                maxLength={30}
                 className={cn(fieldClass, cart.channel === "qr_table" && "bg-muted")}
                 placeholder="mis. T03"
               />
             </div>
-            {desk ? (
+            {desk && cart.meeting ? null : desk ? (
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="floor">Lantai</Label>
@@ -822,41 +834,48 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           <p className="text-xs text-muted-foreground">Dibuat bila bahannya ada. Harganya diisi kasir dulu; bayar setelah total final muncul di halaman status pesanan.</p>
         </div>
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium">Pembayaran</legend>
-          {PAYMENT_OPTIONS.map((option) => {
-            // QRIS statis milik outlet aktif bila admin sudah mengunggah gambarnya; dikonfirmasi kasir.
-            const available = option.method === "qris" ? cart.qrisAvailable && !kiosk : option.available;
-            const note =
-              option.method === "qris"
-                ? available
-                  ? "Scan QRIS Sudaya, dikonfirmasi kasir"
-                  : option.note
-                : desk
-                  ? type === "dine_in"
-                    ? "Bayar tunai saat diantar"
-                    : "Bayar di kasir"
-                  : option.note;
-            return (
-              <label
-                key={option.method}
-                className={cn("flex min-h-11 items-center gap-3 rounded-xl border p-3 text-sm", available ? "cursor-pointer has-checked:border-espresso" : "cursor-not-allowed opacity-50")}
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value={option.method}
-                  checked={payment === option.method}
-                  onChange={() => setPayment(option.method)}
-                  disabled={!available}
-                  className="accent-espresso"
-                />
-                <span className="flex-1 font-medium">{option.label}</span>
-                <span className="text-xs text-muted-foreground">{note}</span>
-              </label>
-            );
-          })}
-        </fieldset>
+        {meetingBill ? (
+          <div className="flex flex-col gap-1 rounded-xl border border-espresso/15 bg-espresso/5 p-3 text-sm" data-testid="meeting-bill">
+            <p className="font-medium">Pembayaran: tagihan rapat</p>
+            <p className="text-muted-foreground">Pesanan langsung dibuat dan invoice langsung terbit. Bayar setelah rapat selesai, tunai atau QRIS.</p>
+          </div>
+        ) : (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">Pembayaran</legend>
+            {PAYMENT_OPTIONS.map((option) => {
+              // QRIS statis milik outlet aktif bila admin sudah mengunggah gambarnya; dikonfirmasi kasir.
+              const available = option.method === "qris" ? cart.qrisAvailable && !kiosk : option.available;
+              const note =
+                option.method === "qris"
+                  ? available
+                    ? "Scan QRIS Sudaya, dikonfirmasi kasir"
+                    : option.note
+                  : desk
+                    ? type === "dine_in"
+                      ? "Bayar tunai saat diantar"
+                      : "Bayar di kasir"
+                    : option.note;
+              return (
+                <label
+                  key={option.method}
+                  className={cn("flex min-h-11 items-center gap-3 rounded-xl border p-3 text-sm", available ? "cursor-pointer has-checked:border-espresso" : "cursor-not-allowed opacity-50")}
+                >
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value={option.method}
+                    checked={payment === option.method}
+                    onChange={() => setPayment(option.method)}
+                    disabled={!available}
+                    className="accent-espresso"
+                  />
+                  <span className="flex-1 font-medium">{option.label}</span>
+                  <span className="text-xs text-muted-foreground">{note}</span>
+                </label>
+              );
+            })}
+          </fieldset>
+        )}
 
 
         {error ? (

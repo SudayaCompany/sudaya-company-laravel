@@ -8,12 +8,13 @@ use RuntimeException;
 use Symfony\Component\Process\Process;
 
 /**
- * Memulihkan backup `sudaya:backup` ke project Supabase BARU yang schema-nya sudah dipasang
+ * Memulihkan backup `sudaya:backup` ke database BARU yang schema-nya sudah dipasang
  * (`php artisan migrate --force`) tetapi belum berisi data (tanpa `db:seed`, tanpa akun).
  *
  * Isi backup diubah menjadi SQL (`pg_restore --data-only`) lalu dijalankan `psql` dalam satu
- * transaksi dengan `session_replication_role = replica` (cara restore resmi Supabase), jadi
- * urutan foreign key tidak berpengaruh dan kegagalan tidak meninggalkan data setengah jadi.
+ * transaksi dengan `session_replication_role = replica`, jadi urutan foreign key tidak
+ * berpengaruh dan kegagalan tidak meninggalkan data setengah jadi. User database butuh
+ * `GRANT SET ON PARAMETER session_replication_role` (dipasang deploy/scripts/provision.sh).
  */
 final class DatabaseRestore
 {
@@ -31,10 +32,7 @@ final class DatabaseRestore
             return $problems;
         }
         if (DB::table('companies')->exists() || DB::table('users')->exists()) {
-            $problems[] = 'Database tujuan sudah berisi data (company/akun). Restore hanya ke project baru yang kosong; jangan jalankan db:seed sebelum restore.';
-        }
-        if ((int) DB::scalar('select count(*) from auth.users') > 0) {
-            $problems[] = 'Supabase Auth tujuan sudah berisi akun. Pakai project baru tanpa akun.';
+            $problems[] = 'Database tujuan sudah berisi data (company/akun). Restore hanya ke database baru yang kosong; jangan jalankan db:seed sebelum restore.';
         }
 
         return $problems;

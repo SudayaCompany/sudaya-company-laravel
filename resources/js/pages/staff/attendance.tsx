@@ -3,6 +3,7 @@ import {
   BriefcaseBusinessIcon,
   CameraIcon,
   CircleCheckIcon,
+  ClockPlusIcon,
   HistoryIcon,
   Loader2Icon,
   LogInIcon,
@@ -16,10 +17,11 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { CameraCapture, cameraSupported } from "@/components/camera-capture";
 import { InstallApp } from "@/components/install-app";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { checkLocation, currentPosition, formatMinutes, shrinkPhoto, type LocationCheck, type Position } from "@/lib/attendance";
 import { useInlineFlashError } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
@@ -41,6 +43,8 @@ type Props = {
   employee: Employee | null;
   settings: { maxAccuracy: number; policyVersion: string };
   businessDate?: string;
+  /** Sudah absen masuk sendiri hari ini (sesi hasil koreksi tidak dihitung). */
+  checkedInToday?: boolean;
   open?: { id: string; checkInAt: string | null; businessDate: string; fromEarlierDay: boolean } | null;
   today?: Session[];
   pendingCorrections?: number;
@@ -74,7 +78,7 @@ function useElapsed(since: string | null | undefined) {
   return since ? Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000)) : null;
 }
 
-export default function StaffAttendance({ employee, settings, open = null, today = [], pendingCorrections = 0, outsideDuty = null, face = null }: Props) {
+export default function StaffAttendance({ employee, settings, checkedInToday = false, open = null, today = [], pendingCorrections = 0, outsideDuty = null, face = null }: Props) {
   useInlineFlashError();
   const fileInput = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
@@ -83,6 +87,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
   const [locationError, setLocationError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const elapsed = useElapsed(open?.checkInAt);
 
   // Bersihkan object URL pratinjau foto.
@@ -104,7 +109,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
   const clock = (iso: string | null) => (iso ? time.format(new Date(iso)) : "—");
   const mode: "in" | "out" = open ? "out" : "in";
   const blocked = !employee.isActive ? "Status karyawan Anda nonaktif. Hubungi admin." : !employee.geofenceReady ? "Lokasi outlet untuk absen belum diatur. Minta admin mengatur di Pengaturan absen." : null;
-  const doneToday = !open && today.length > 0;
+  const doneToday = !open && checkedInToday;
 
   // Absen pertama: daftarkan foto wajah dulu (pembanding selfie yang diperiksa admin).
   if (face === null && blocked === null) {
@@ -149,6 +154,12 @@ export default function StaffAttendance({ employee, settings, open = null, today
     } catch (e) {
       setError(e instanceof Error ? e.message : "Foto tidak bisa diproses. Ambil ulang.");
     }
+  }
+
+  function takePhoto() {
+    setError(null);
+    if (cameraSupported()) setCameraOpen(true);
+    else fileInput.current?.click();
   }
 
   function reset() {
@@ -237,17 +248,29 @@ export default function StaffAttendance({ employee, settings, open = null, today
         aria-hidden
         onChange={(e) => void onPhoto(e.target.files?.[0])}
       />
+      <CameraCapture
+        open={cameraOpen}
+        onOpenChange={setCameraOpen}
+        onCapture={(file) => void onPhoto(file)}
+        onFallback={() => fileInput.current?.click()}
+        title={mode === "in" ? "Selfie absen masuk" : "Selfie absen pulang"}
+      />
 
-      {photo === null ? (
+      {doneToday && photo === null ? (
+        // Absen masuk sekali per hari; kerja lewat jam pulang diajukan, bukan absen ulang.
+        <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4 text-sm" data-testid="attendance-done">
+          <p>Absen hari ini sudah selesai. Absen masuk hanya bisa sekali per hari.</p>
+          <Link href="/staff/attendance/history?extra=1" className={buttonVariants({ variant: "outline", size: "lg" })}>
+            <ClockPlusIcon aria-hidden /> Masih bekerja? Ajukan tambahan jam kerja
+          </Link>
+        </section>
+      ) : photo === null ? (
         <Button
           size="kiosk"
           variant={mode === "in" ? "default" : "success"}
           className="w-full"
           disabled={blocked !== null}
-          onClick={() => {
-            setError(null);
-            fileInput.current?.click();
-          }}
+          onClick={takePhoto}
         >
           {mode === "in" ? <LogInIcon /> : <LogOutIcon />}
           {mode === "in" ? "Absen masuk" : "Absen pulang"}
@@ -278,7 +301,7 @@ export default function StaffAttendance({ employee, settings, open = null, today
             {mode === "in" ? "Kirim absen masuk" : "Kirim absen pulang"}
           </Button>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" disabled={sending} onClick={() => fileInput.current?.click()}>
+            <Button variant="outline" disabled={sending} onClick={takePhoto}>
               <CameraIcon aria-hidden /> Ulangi foto
             </Button>
             <Button variant="ghost" disabled={sending} onClick={reset}>
@@ -391,6 +414,7 @@ function FaceRegistration() {
   const [agree, setAgree] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   useEffect(() => () => (photo ? URL.revokeObjectURL(photo.url) : undefined), [photo]);
 
   async function onPhoto(file: File | undefined) {
@@ -422,6 +446,7 @@ function FaceRegistration() {
         </div>
       </div>
       <input ref={input} type="file" accept="image/*" capture="user" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void onPhoto(e.target.files?.[0])} />
+      <CameraCapture open={cameraOpen} onOpenChange={setCameraOpen} onCapture={(file) => void onPhoto(file)} onFallback={() => input.current?.click()} title="Foto wajah" />
       {photo ? <img src={photo.url} alt="Pratinjau foto wajah" className="mx-auto size-48 rounded-2xl object-cover ring-1 ring-foreground/10" /> : null}
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
@@ -433,7 +458,7 @@ function FaceRegistration() {
         </p>
       ) : null}
       <div className="flex gap-2">
-        <Button size="lg" variant={photo ? "outline" : "default"} className="flex-1" onClick={() => input.current?.click()}>
+        <Button size="lg" variant={photo ? "outline" : "default"} className="flex-1" onClick={() => (cameraSupported() ? setCameraOpen(true) : input.current?.click())}>
           <CameraIcon /> {photo ? "Ambil ulang" : "Ambil foto wajah"}
         </Button>
         {photo ? (

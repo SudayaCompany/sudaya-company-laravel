@@ -3,43 +3,54 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Services\Auth\AccessLoader;
-use App\Services\Auth\InvalidTokenException;
-use App\Services\Auth\SupabaseAuth;
-use App\Services\Auth\SupabaseAuthException;
-use App\Services\Auth\SupabaseSession;
+use App\Services\Auth\AuthLinks;
 use App\Support\Access\RouteAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
+use Inertia\Response;
 
-/** Menukar token dari link undangan atau reset password menjadi session. */
+/**
+ * Menukar token dari link undangan atau reset password menjadi sesi login.
+ * GET hanya menampilkan tombol; token baru dipakai saat POST. Aplikasi chat membuka
+ * link otomatis untuk preview, jadi bila GET langsung memakai token, link sudah hangus
+ * sebelum diketuk karyawan.
+ */
 class ConfirmController
 {
-    private const TYPES = ['invite', 'recovery', 'email'];
-
     private const FAILED = '/login?error=link';
 
-    public function __invoke(Request $request, SupabaseAuth $auth, SupabaseSession $session, AccessLoader $access): RedirectResponse
+    public function show(Request $request, AuthLinks $links): Response|RedirectResponse
     {
-        $tokenHash = $request->query('token_hash');
-        $type = $request->query('type');
-        if (! is_string($tokenHash) || $tokenHash === '' || ! in_array($type, self::TYPES, true)) {
+        $token = $this->token($request);
+        if ($token === null || ! $links->usable($token)) {
             return redirect(self::FAILED);
         }
 
-        try {
-            ['tokens' => $tokens, 'userId' => $userId] = $auth->verifyOtp($type, $tokenHash);
-            $user = $access->currentUser($userId);
-            if ($user === null) {
-                $auth->signOut($tokens->accessToken);
+        return Inertia::render('auth/confirm', ['token' => $token, 'next' => $this->destination($request->query('next'))]);
+    }
 
-                return redirect(self::FAILED);
-            }
-            $session->start($request, $user, $tokens);
-        } catch (SupabaseAuthException|InvalidTokenException) {
+    public function store(Request $request, AuthLinks $links, AccessLoader $access): RedirectResponse
+    {
+        $token = $this->token($request);
+        $userId = $token === null ? null : $links->consume($token);
+        $user = $userId === null ? null : $access->currentUser($userId);
+        if ($user === null || ! $user->isStaffActive()) {
             return redirect(self::FAILED);
         }
 
-        return redirect($this->destination($request->query('next')));
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect($this->destination($request->input('next')));
+    }
+
+    private function token(Request $request): ?string
+    {
+        $token = $request->input('token');
+
+        return is_string($token) && $token !== '' && strlen($token) <= 128 ? $token : null;
     }
 
     /** Tujuan yang diizinkan setelah verifikasi link (anti open redirect). */
