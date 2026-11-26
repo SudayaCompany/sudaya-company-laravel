@@ -266,6 +266,9 @@ class DeskOrderTest extends LiveTestCase
         $this->assertNotNull($guest['qrisImageUrl']);
         $this->assertStringContainsString('5303360540550000', (string) $guest['qrisPayload'], 'QR pelanggan berisi nominal 50.000');
         $this->assertSame($guest['qrisPayload'], Qris::normalize($guest['qrisPayload']), 'CRC QR pelanggan sah');
+        $this->assertNull($guest['proofWhatsapp'], 'tanpa nomor WhatsApp di Konten situs: tombol bukti bayar tidak tampil');
+        DB::table('brands')->where('id', static::$fixture['A']['brandId'])->update(['site_content' => json_encode(['whatsapp' => '6281234567890'])]);
+        $this->assertSame('6281234567890', app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken'])['proofWhatsapp'], 'kirim bukti bayar ke WhatsApp Sudaya');
 
         // Barista kini boleh mengonfirmasi QRIS (cek dana di aplikasi QRIS outlet).
         $paid = app(OrderWorkflow::class)->confirmQris($this->actor('cashierA'), ['orderId' => $order['orderId']], $this->audit());
@@ -279,6 +282,7 @@ class DeskOrderTest extends LiveTestCase
         $paidGuest = app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken']);
         $this->assertNull($paidGuest['qrisImageUrl'], 'QRIS hilang setelah lunas');
         $this->assertNull($paidGuest['qrisPayload']);
+        $this->assertNull($paidGuest['proofWhatsapp'], 'tombol bukti bayar hilang setelah lunas');
 
         // Ambil di counter + tunai: tetap bayar di kasir dulu (tidak masuk antrean sebelum lunas).
         $pickup = $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash']);

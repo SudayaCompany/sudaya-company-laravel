@@ -21,6 +21,7 @@ import {
   type PaymentStatus,
 } from "@/lib/orders";
 import { showSystemNotification } from "@/lib/push";
+import { whatsappProofLink } from "@/lib/whatsapp";
 import { cn } from "@/lib/utils";
 
 type GuestOrder = {
@@ -48,6 +49,8 @@ type GuestOrder = {
   qrisImageUrl?: string | null;
   /** QRIS dengan nominal pesanan sudah terisi (dibuat dari QRIS statis outlet). */
   qrisPayload?: string | null;
+  /** WhatsApp Sudaya (format 628…) untuk kirim bukti bayar QRIS. */
+  proofWhatsapp?: string | null;
   lines: OrderLine[];
   /** Permintaan di luar menu: harganya diisi kasir dulu, baru bisa dibayar. */
   customRequest?: CustomRequest | null;
@@ -176,6 +179,17 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
                     </>
                   );
                 })()}
+                {order.proofWhatsapp ? (
+                  <a
+                    href={whatsappProofLink(order.proofWhatsapp, { reference: order.reference, customerName: order.customerName, total: formatRupiah(order.total), outletName: order.outletName })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(buttonVariants(), "min-h-11 rounded-full")}
+                    data-testid="qris-proof-whatsapp"
+                  >
+                    Sudah bayar? Kirim bukti via WhatsApp
+                  </a>
+                ) : null}
                 <p className="text-xs text-neutral-600">
                   Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri.
                   Kode pesanan <span className="font-mono font-semibold">{order.reference}</span>.

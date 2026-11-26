@@ -13,6 +13,7 @@ use App\Services\Catalog\Storefront;
 use App\Services\Inventory\InventoryLedger;
 use App\Services\Outlets\OutletSettings;
 use App\Services\Push\NewOrderPush;
+use App\Services\Site\SiteContent;
 use App\Support\Access\AccessScope;
 use App\Support\Orders\OrderFlow;
 use Carbon\CarbonImmutable;
@@ -612,6 +613,8 @@ final class OrderEngine
             'qrisImageUrl' => $awaitingQris ? MenuImages::url($order->qris_image_path) : null,
             // QR dengan nominal pesanan terisi (dibuat dari kode QRIS statis outlet bila terbaca).
             'qrisPayload' => $awaitingQris && $order->qris_payload !== null && (int) $order->total > 0 ? Qris::withAmount($order->qris_payload, (int) $order->total) : null,
+            // Nomor WhatsApp kontak (Admin → Konten situs) untuk kirim bukti bayar QRIS; konfirmasi tetap oleh kasir.
+            'proofWhatsapp' => $awaitingQris ? SiteContent::forPublic($order->brand_id)['whatsapp'] : null,
             'lines' => $this->lines([$order->id])[$order->id] ?? [],
             // Topik realtime turunan hash token: hanya pemegang token yang tahu.
             'topic' => GuestTokens::topic($order->access_token_hash),
