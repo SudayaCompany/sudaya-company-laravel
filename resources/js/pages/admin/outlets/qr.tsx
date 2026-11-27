@@ -1,10 +1,10 @@
 import { Head, Link } from "@inertiajs/react";
 import { ArrowLeftIcon, PrinterIcon, TableIcon } from "lucide-react";
-import qrcode from "qrcode-generator";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Brand } from "@/components/brand";
 import { EmptyState } from "@/components/empty-state";
+import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -18,30 +18,7 @@ function tableUrl(code: string, number: string) {
   return `${window.location.origin}/order?outlet=${encodeURIComponent(code)}&table=${encodeURIComponent(number)}`;
 }
 
-/** QR sebagai SVG (hitam di atas putih, tajam saat dicetak), tanpa layanan pihak ketiga. */
-function QrCode({ value, label }: { value: string; label: string }) {
-  const { size, path } = useMemo(() => {
-    const qr = qrcode(0, "M");
-    qr.addData(value);
-    qr.make();
-    const count = qr.getModuleCount();
-    let d = "";
-    for (let row = 0; row < count; row++) {
-      for (let col = 0; col < count; col++) if (qr.isDark(row, col)) d += `M${col},${row}h1v1h-1z`;
-    }
-    return { size: count, path: d };
-  }, [value]);
-  const quiet = 3;
-  const box = size + quiet * 2;
-  return (
-    <svg viewBox={`${-quiet} ${-quiet} ${box} ${box}`} role="img" aria-label={label} shapeRendering="crispEdges" className="size-44 print:size-[5.5cm]">
-      <rect x={-quiet} y={-quiet} width={box} height={box} fill="white" />
-      <path d={path} fill="black" />
-    </svg>
-  );
-}
-
-/** Lembar QR meja untuk dicetak (A4, 2 kolom). Hanya meja aktif yang diterima checkout QR. */
+/** Lembar QR meja untuk dicetak (A5, satu meja per lembar). Hanya meja aktif yang diterima checkout QR. */
 export default function OutletQr({ outlet, tables }: Props) {
   // QR berisi alamat web yang sedang dibuka: cetak dari domain HTTPS resmi, bukan dari laptop/localhost.
   const origin = window.location.origin;
@@ -59,6 +36,7 @@ export default function OutletQr({ outlet, tables }: Props) {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6 print:max-w-none print:p-0">
       <Head title={`QR meja ${outlet.name}`} />
+      <style>{"@page { size: A5; margin: 10mm; } @media print { html, body { background: #fff; } }"}</style>
       <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
           href={`/admin/outlets/${outlet.id}`}
@@ -98,12 +76,12 @@ export default function OutletQr({ outlet, tables }: Props) {
       {tables.length === 0 ? (
         <EmptyState icon={TableIcon} title="Belum ada meja aktif" description="Tambahkan nomor meja di pengaturan outlet terlebih dahulu." />
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 print:grid-cols-2 print:gap-6">
+        <ul className="grid gap-4 sm:grid-cols-2 print:block">
           {tables.map((table) => (
             <li
               key={table.id}
               data-url={tableUrl(outlet.code, table.number)}
-              className={`relative flex break-inside-avoid flex-col items-center gap-3 overflow-hidden rounded-3xl border-2 border-black bg-white pb-5 text-center text-black ${picked.has(table.id) ? "" : "opacity-40 print:hidden"}`}
+              className={`relative flex break-inside-avoid flex-col print:h-[185mm] print:justify-center print:gap-4 print:overflow-hidden print:break-after-page items-center gap-3 overflow-hidden rounded-3xl border-2 border-black bg-white pb-5 text-center text-black ${picked.has(table.id) ? "" : "opacity-40 print:hidden"}`}
             >
               <Checkbox
                 checked={picked.has(table.id)}
@@ -117,8 +95,8 @@ export default function OutletQr({ outlet, tables }: Props) {
                 <p className="text-[11px] tracking-[0.2em] uppercase">{outlet.name}</p>
               </div>
               <p className="text-sm font-semibold tracking-wide uppercase">Pesan dari meja</p>
-              <p className="-mt-2 text-5xl font-black">{table.number}</p>
-              <QrCode value={tableUrl(outlet.code, table.number)} label={`QR pesan meja ${table.number}`} />
+              <p className="-mt-2 text-5xl font-black print:text-7xl">{table.number}</p>
+              <QrCode value={tableUrl(outlet.code, table.number)} label={`QR pesan meja ${table.number}`} className="size-44 print:size-[7.5cm]" />
               <ol className="grid w-full grid-cols-3 gap-2 px-4 text-[11px] leading-tight font-medium">
                 <li className="flex flex-col items-center gap-1">
                   <span className="flex size-6 items-center justify-center rounded-full border-2 border-black font-bold">1</span>Pindai QR

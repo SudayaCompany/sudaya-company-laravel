@@ -8,7 +8,7 @@ use App\Services\Cash\CashSessions;
 use App\Services\Catalog\CatalogAdmin;
 use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
-use App\Services\Customers\CustomerInsights;
+use App\Services\Customers\Feedback;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\Qris;
@@ -219,8 +219,20 @@ class DeskOrderTest extends LiveTestCase
         $engine->submitFeedback($order['orderId'], $order['accessToken'], '4', '  Kopinya enak  ');
         $this->assertSame(['rating' => 4, 'comment' => 'Kopinya enak'], $engine->guestOrder($order['orderId'], $order['accessToken'])['feedback']);
         $this->expectAccess('conflict', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 1, 'ganti'), '/sudah dikirim/');
-        $list = app(CustomerInsights::class)->list($this->actor('ownerA'), ['id' => static::$fixture['A']['outletId']], null)['feedback'];
-        $this->assertSame([1, 4.0, 4, 'Kopinya enak'], [$list['count'], $list['average'], $list['recent'][0]['rating'], $list['recent'][0]['comment']]);
+        $feedback = app(Feedback::class);
+        $outlet = ['id' => static::$fixture['A']['outletId']];
+        $list = $feedback->list($this->actor('ownerA'), $outlet);
+        $this->assertSame([1, 4.0, 4, 'Kopinya enak', 'order'], [$list['count'], $list['average'], $list['recent'][0]['rating'], $list['recent'][0]['comment'], $list['recent'][0]['source']]);
+
+        // QR ulasan: tanpa pesanan, digabung dengan ulasan pesanan di halaman admin.
+        $code = DB::table('outlets')->where('id', $outlet['id'])->value('code');
+        $this->expectAccess('not_found', fn () => $feedback->submit('TIDAK-ADA', 5, null, null));
+        $this->expectAccess('invalid', fn () => $feedback->submit($code, 0, null, null), '/bintang 1 sampai 5/');
+        $this->expectAccess('invalid', fn () => $feedback->submit($code, 5, null, str_repeat('a', 81)), '/80 karakter/');
+        $feedback->submit(strtolower($code), '2', ' Antre lama ', ' Budi ');
+        $list = $feedback->list($this->actor('ownerA'), $outlet);
+        $this->assertSame([2, 3.0, [0, 1, 0, 1, 0]], [$list['count'], $list['average'], $list['stars']]);
+        $this->assertSame(['qr', 'Budi', 'Antre lama', null], [$list['recent'][0]['source'], $list['recent'][0]['name'], $list['recent'][0]['comment'], $list['recent'][0]['orderNumber']]);
     }
 
     public function test_batal_sebelum_dibayar_mengembalikan_stok_dan_stok_kurang_ditolak(): void

@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\ExpenseController;
+use App\Http\Controllers\Admin\FeedbackController as AdminFeedbackController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\ModifierController;
 use App\Http\Controllers\Admin\OutletController;
@@ -28,6 +29,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\SetPasswordController;
 use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\KdsController;
 use App\Http\Controllers\OrderController;
@@ -62,6 +64,9 @@ Route::get('/order/status/{order}', OrderStatusController::class);
 Route::get('/order/status/{order}/invoice', [OrderStatusController::class, 'invoice']);
 Route::post('/order/status/{order}/feedback', [OrderStatusController::class, 'feedback']);
 Route::get('/kiosk', [OrderController::class, 'kiosk']);
+// QR ulasan outlet: ulasan tanpa pesanan.
+Route::get('/feedback', [FeedbackController::class, 'show']);
+Route::post('/feedback', [FeedbackController::class, 'store']);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store']);
@@ -128,6 +133,9 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::get('/reports/export', [ReportController::class, 'export']);
             // Data pelanggan & poin (hanya-baca, customer.view).
             Route::get('/customers', [CustomerController::class, 'index']);
+            // Ulasan pelanggan + QR ulasan (customer.view).
+            Route::get('/feedback', [AdminFeedbackController::class, 'index']);
+            Route::get('/feedback/qr', [AdminFeedbackController::class, 'qr']);
 
             // Karyawan & absensi (M7-lite).
             Route::get('/attendance', [AttendanceController::class, 'index']);

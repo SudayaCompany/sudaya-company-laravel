@@ -158,5 +158,12 @@ class Phase2FlowTest extends ServerTestCase
         $this->assertSame(['customers' => 0, 'repeat' => 0, 'spending' => 0], $page['props']['summary']);
         $this->assertSame(10_000, $page['props']['pointValue']);
         $this->assertSame(403, $this->login($this->f('barista'))->get('/admin/customers')->getStatusCode());
+
+        $page = Browser::page($owner->get('/admin/feedback'));
+        $this->assertSame('admin/feedback/index', $page['component']);
+        $this->assertContains('/admin/feedback', $page['props']['auth']['navigation']);
+        $this->assertSame([0, null, [0, 0, 0, 0, 0]], [$page['props']['feedback']['count'], $page['props']['feedback']['average'], $page['props']['feedback']['stars']]);
+        $this->assertSame('admin/feedback/qr', Browser::page($owner->get('/admin/feedback/qr'))['component']);
+        $this->assertSame(403, $this->login($this->f('barista'))->get('/admin/feedback')->getStatusCode());
     }
 }

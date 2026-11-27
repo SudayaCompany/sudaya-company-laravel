@@ -10,6 +10,7 @@ use App\Services\Auth\AccessLoader;
 use App\Services\Catalog\CatalogInput;
 use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\Storefront;
+use App\Services\Customers\Feedback;
 use App\Services\Inventory\InventoryLedger;
 use App\Services\Outlets\OutletSettings;
 use App\Services\Push\NewOrderPush;
@@ -629,19 +630,12 @@ final class OrderEngine
     public function submitFeedback(mixed $orderId, ?string $token, mixed $rating, mixed $comment): void
     {
         $order = $this->guestOrder($orderId, $token) ?? throw AccessException::notFound();
-        $rating = filter_var($rating, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
-        $comment = is_string($comment) ? trim($comment) : '';
-        if ($rating === false) {
-            throw new AccessException('invalid', 'Pilih bintang 1 sampai 5.');
-        }
-        if (! mb_check_encoding($comment, 'UTF-8') || mb_strlen($comment) > 500) {
-            throw new AccessException('invalid', 'Komentar maksimal 500 karakter.');
-        }
+        $input = Feedback::input($rating, $comment);
         if ($order['status'] !== 'completed') {
             throw new AccessException('conflict', 'Ulasan bisa diberikan setelah pesanan selesai.');
         }
         $saved = DB::table('orders')->where('id', $order['id'])->whereNull('feedback_rating')
-            ->update(['feedback_rating' => $rating, 'feedback_comment' => $comment === '' ? null : $comment, 'feedback_at' => now()]);
+            ->update(['feedback_rating' => $input['rating'], 'feedback_comment' => $input['comment'], 'feedback_at' => now()]);
         if ($saved === 0) {
             throw new AccessException('conflict', 'Ulasan untuk pesanan ini sudah dikirim. Terima kasih!');
         }

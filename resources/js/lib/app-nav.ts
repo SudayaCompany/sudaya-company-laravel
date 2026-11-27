@@ -98,6 +98,7 @@ export const ADMIN_SECTIONS: NavSection[] = [
     pages: [
       { href: "/admin/reports", label: "Penjualan", visible: can("/admin/reports") },
       { href: "/admin/customers", label: "Pelanggan", visible: can("/admin/customers") },
+      { href: "/admin/feedback", label: "Ulasan", visible: can("/admin/feedback") },
     ],
   },
   {
