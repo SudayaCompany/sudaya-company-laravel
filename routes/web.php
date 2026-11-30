@@ -23,6 +23,7 @@ use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SiteContentController;
 use App\Http\Controllers\Admin\StockOpnameController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\ApiqrisWebhookController;
 use App\Http\Controllers\AppLinksController;
 use App\Http\Controllers\Auth\ConfirmController;
 use App\Http\Controllers\Auth\LoginController;
@@ -67,6 +68,8 @@ Route::get('/kiosk', [OrderController::class, 'kiosk']);
 // QR ulasan outlet: ulasan tanpa pesanan.
 Route::get('/feedback', [FeedbackController::class, 'show']);
 Route::post('/feedback', [FeedbackController::class, 'store']);
+// Kabar lunas QRIS dari APIQris (tanda tangan HMAC diperiksa di controller, tanpa CSRF).
+Route::post('/webhooks/apiqris', ApiqrisWebhookController::class);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store']);
@@ -124,6 +127,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::get('/orders', [AdminOrderController::class, 'index']);
             Route::get('/orders/{order}', [AdminOrderController::class, 'show']);
             Route::get('/orders/{order}/receipt', [AdminOrderController::class, 'receipt']);
+            Route::post('/orders/{order}/correct-payment', [OrderActionController::class, 'correctPayment']);
             Route::get('/approvals', [ApprovalController::class, 'index']);
             // Satu pintu keputusan: pembatalan pesanan lunas atau koreksi absen.
             Route::post('/approvals/{approval}/decide', [ApprovalController::class, 'decide']);

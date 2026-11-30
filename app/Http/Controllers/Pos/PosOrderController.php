@@ -63,6 +63,8 @@ class PosOrderController
                     && ($detail['pendingApproval']['requestedBy'] ?? null) !== $user->id,
                 'canRefund' => $cashier && $user->can('payment.refund', $scope),
                 'canOpenCash' => $cashier && $user->can('cash.open', $scope),
+                'canCorrectPayment' => ! $cashier && $user->can('approval.approve', $scope)
+                    && in_array($detail['paymentStatus'], ['pending', 'expired'], true) && $detail['status'] !== 'refunded',
             ],
             'cashSessionOpen' => CashSessions::hasOpen($detail['outletId']),
             'topic' => OrderEngine::outletTopic($detail['outletId']),

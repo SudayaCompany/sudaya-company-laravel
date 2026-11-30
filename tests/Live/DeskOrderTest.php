@@ -15,6 +15,7 @@ use App\Services\Orders\Qris;
 use App\Services\Outlets\OutletSettings;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\Unit\QrisTest;
 
@@ -156,6 +157,57 @@ class DeskOrderTest extends LiveTestCase
         $menu = app(Storefront::class)->load(static::$fixture['code']);
         $this->assertTrue($menu['outlet']['qrisAvailable']);
         $this->assertArrayNotHasKey('deliveryFee', $menu['outlet']);
+    }
+
+    public function test_apiqris_qris_dinamis_dan_lunas_otomatis_lewat_webhook(): void
+    {
+        config(['services.apiqris' => ['key' => 'AQ_TEST_x', 'webhook_secret' => 'rahasia', 'base_url' => 'https://apiqris.test/v1']]);
+        DB::table('outlets')->where('id', static::$fixture['A']['outletId'])->whereNull('qris_image_path')->update(['qris_image_path' => 'qris/test.png']);
+        $order = $this->deskOrder(['type' => 'takeaway', 'tableNumber' => 'L3-12']);
+        $total = $order['total'];
+        Http::fake(['apiqris.test/*' => Http::response([
+            'id' => 'qr_T'.substr($order['orderId'], 0, 8), 'order_id' => "{$order['orderId']}-{$total}", 'amount' => $total, 'unique_code' => 123,
+            'total_amount' => $total + 123, 'status' => 'pending', 'qris_string' => 'QRIS-DINAMIS', 'expires_at' => now()->addMinutes(30)->toIso8601String(),
+        ], 201)]);
+
+        $engine = app(OrderEngine::class);
+        $view = $engine->guestOrder($order['orderId'], $order['accessToken']);
+        $this->assertSame(['QRIS-DINAMIS', $total + 123, true], [$view['qrisPayload'], $view['qrisAmount'], $view['qrisAuto']]);
+        $engine->guestOrder($order['orderId'], $order['accessToken']);
+        Http::assertSentCount(1); // tagihan disimpan di payments dan dipakai ulang
+        Http::assertSent(fn ($r) => $r['order_id'] === "{$order['orderId']}-{$total}" && $r['amount'] === $total && $r->hasHeader('Authorization', 'Bearer AQ_TEST_x'));
+
+        $send = function (array $event, ?string $secret = 'rahasia', ?int $t = null) {
+            $body = json_encode($event);
+            $t ??= time();
+            $sig = 't='.$t.',v1='.hash_hmac('sha256', "{$t}.{$body}", (string) $secret);
+
+            return $this->call('POST', '/webhooks/apiqris', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_APIQRIS_SIGNATURE' => $sig], $body)->getStatusCode();
+        };
+        $paid = ['event' => 'invoice.paid', 'id' => 'qr_X', 'order_id' => "{$order['orderId']}-{$total}", 'amount' => $total, 'unique_code' => 123, 'total_amount' => $total + 123, 'status' => 'paid'];
+        $status = fn () => DB::table('orders')->where('id', $order['orderId'])->value('payment_status');
+
+        $this->assertSame(401, $send($paid, 'salah'));
+        $this->assertSame(401, $send($paid, 'rahasia', time() - 301), 'tanda tangan kedaluwarsa');
+        $this->assertSame(204, $send([...$paid, 'amount' => $total - 1000]));
+        $this->assertSame('pending', $status(), 'nominal beda tidak melunasi');
+        $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'payment.provider_unsettled', $order['orderId']));
+
+        $this->assertSame(204, $send($paid));
+        $this->assertSame(204, $send($paid), 'webhook terkirim ulang: idempotent');
+        $this->assertSame('paid', $status());
+        $payment = DB::table('payments')->where('order_id', $order['orderId'])->where('status', 'paid')->get();
+        $this->assertSame([1, 'qris', 'apiqris', null], [$payment->count(), $payment[0]->method, $payment[0]->provider, $payment[0]->confirmed_by]);
+        $this->assertNotNull(DB::table('orders')->where('id', $order['orderId'])->value('order_number'));
+        $audit = DB::table('audit_logs')->where('entity_id', $order['orderId'])->where('action', 'payment.confirmed')->value('after');
+        $this->assertFalse(json_decode($audit, true)['manualConfirmation']);
+        $this->assertFalse($engine->guestOrder($order['orderId'], $order['accessToken'])['qrisAuto'], 'lunas: QR tidak ditampilkan lagi');
+
+        // Tanpa key: kembali ke QRIS statis, tanpa panggilan ke APIQris.
+        config(['services.apiqris.key' => null]);
+        $static = $this->deskOrder(['type' => 'takeaway']);
+        $this->assertFalse($engine->guestOrder($static['orderId'], $static['accessToken'])['qrisAuto']);
+        Http::assertSentCount(1);
     }
 
     public function test_antar_ke_meja_tunai_langsung_ke_barista_bayar_saat_diantar(): void

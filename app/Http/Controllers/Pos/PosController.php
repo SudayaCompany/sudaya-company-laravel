@@ -7,6 +7,7 @@ use App\Services\Audit\AuditContext;
 use App\Services\Cash\CashSessions;
 use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\Storefront;
+use App\Services\Orders\Apiqris;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\Qris;
@@ -22,7 +23,7 @@ use Inertia\Response;
 /** Terminal kasir. Harga di layar perkiraan; harga sah dihitung order engine. */
 class PosController
 {
-    public function __construct(private OrderEngine $orders, private OrderWorkflow $workflow) {}
+    public function __construct(private OrderEngine $orders, private OrderWorkflow $workflow, private Apiqris $apiqris) {}
 
     public function index(Request $request, Storefront $storefront): Response
     {
@@ -93,7 +94,7 @@ class PosController
         return back();
     }
 
-    /** @return array{payload: ?string, imageUrl: ?string}|null */
+    /** @return array{payload: ?string, imageUrl: ?string, amount: ?int}|null */
     private function qris(string $orderId, int $total): ?array
     {
         $row = DB::selectOne(
@@ -104,9 +105,13 @@ class PosController
             return null;
         }
 
+        $invoice = $this->apiqris->invoice($orderId);
+
         return [
-            'payload' => $row->qris_payload !== null && $total > 0 ? Qris::withAmount($row->qris_payload, $total) : null,
+            'payload' => $invoice['qris'] ?? ($row->qris_payload !== null && $total > 0 ? Qris::withAmount($row->qris_payload, $total) : null),
             'imageUrl' => MenuImages::url($row->qris_image_path),
+            // APIQris: pelanggan membayar total + kode unik; lunas terdeteksi otomatis.
+            'amount' => $invoice['amount'] ?? null,
         ];
     }
 }

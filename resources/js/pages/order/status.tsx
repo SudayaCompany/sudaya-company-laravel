@@ -49,6 +49,9 @@ type GuestOrder = {
   qrisImageUrl?: string | null;
   /** QRIS dengan nominal pesanan sudah terisi (dibuat dari QRIS statis outlet). */
   qrisPayload?: string | null;
+  /** APIQris: yang harus dibayar (total + kode unik); lunas terdeteksi otomatis. */
+  qrisAmount?: number | null;
+  qrisAuto?: boolean;
   /** WhatsApp Sudaya (format 628…) untuk kirim bukti bayar QRIS. */
   proofWhatsapp?: string | null;
   lines: OrderLine[];
@@ -160,8 +163,11 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
               <div className="flex flex-col items-center gap-3 rounded-2xl border bg-white p-4 text-center text-black">
                 <p className="text-sm font-medium">{order.qrisPayload ? "Scan QRIS Sudaya, nominal sudah terisi" : "Scan QRIS Sudaya lalu bayar tepat"}</p>
                 <p className="text-2xl font-bold tabular-nums" data-testid="qris-amount">
-                  {formatRupiah(order.total)}
+                  {formatRupiah(order.qrisAmount ?? order.total)}
                 </p>
+                {order.qrisAmount && order.qrisAmount !== order.total ? (
+                  <p className="-mt-2 text-xs text-neutral-600">Termasuk kode unik {formatRupiah(order.qrisAmount - order.total)} agar pembayaranmu dikenali otomatis.</p>
+                ) : null}
                 {(() => {
                   const src = order.qrisPayload ? qrDataUrl(order.qrisPayload) : order.qrisImageUrl!;
                   return (
@@ -179,7 +185,7 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
                     </>
                   );
                 })()}
-                {order.proofWhatsapp ? (
+                {order.proofWhatsapp && !order.qrisAuto ? (
                   <a
                     href={whatsappProofLink(order.proofWhatsapp, { reference: order.reference, customerName: order.customerName, total: formatRupiah(order.total), outletName: order.outletName })}
                     target="_blank"
@@ -191,7 +197,7 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
                   </a>
                 ) : null}
                 <p className="text-xs text-neutral-600">
-                  Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri.
+                  Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. {order.qrisAuto ? "Setelah bayar, pembayaran terdeteksi otomatis dan halaman ini berubah sendiri." : "Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri."}
                   Kode pesanan <span className="font-mono font-semibold">{order.reference}</span>.
                 </p>
               </div>

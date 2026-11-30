@@ -336,6 +336,17 @@ class PaymentFlowTest extends LiveTestCase
         $this->assertSame($before, $this->counter());
         // Retry berikutnya tetap ditolak dengan pesan yang sama.
         $this->expectAccess('conflict', fn () => $this->pay($created['orderId']), '/sudah habis/');
+
+        // Uang ternyata sudah masuk: Manager mengoreksi jadi lunas + selesai; kasir tidak boleh.
+        $fix = fn (string $who) => $this->flow()->correctPayment($this->actor($who), ['orderId' => $created['orderId'], 'method' => 'qris', 'reason' => 'dana QRIS sudah masuk'], $this->audit());
+        $this->expectAccess('forbidden', fn () => $fix('cashierA'));
+        $this->assertSame(['status' => 'completed'], $fix('managerA'));
+        $row = $this->row($created['orderId']);
+        $this->assertSame(['completed', 'paid', null], [$row->status, $row->payment_status, $row->cancel_reason]);
+        $this->assertNotNull($row->business_date);
+        $this->assertSame(1, DB::table('payments')->where('order_id', $row->id)->where('status', 'paid')->where('method', 'qris')->count());
+        $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'payment.corrected', $row->id));
+        $this->expectAccess('conflict', fn () => $fix('managerA'), '/sudah lunas/');
     }
 
     // --- Stok produk jadi (keputusan owner 9 November 2026) ---------------------------------

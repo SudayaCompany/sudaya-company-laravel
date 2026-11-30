@@ -59,7 +59,8 @@ type Placed = {
   orderNumber: string | null;
   change: number | null;
   warning: string | null;
-  qris: { payload: string | null; imageUrl: string | null } | null;
+  /** amount: total + kode unik APIQris (lunas terdeteksi otomatis); null = QRIS statis. */
+  qris: { payload: string | null; imageUrl: string | null; amount?: number | null } | null;
 };
 type PayMethod = "cash" | "qris";
 
@@ -806,7 +807,10 @@ function ResultDialog({ result, onPaid, onClose }: { result: Placed | null; onPa
                   data-testid="pos-qris"
                 />
               ) : null}
-              <p className={cn("tabular-nums", awaitingQris && "text-2xl font-bold")}>Total {formatRupiah(result.total)}</p>
+              <p className={cn("tabular-nums", awaitingQris && "text-2xl font-bold")}>Total {formatRupiah(result.qris?.amount ?? result.total)}</p>
+              {awaitingQris && result.qris?.amount ? (
+                <p className="text-sm text-muted-foreground">Termasuk kode unik. Lunas terdeteksi otomatis; konfirmasi manual tetap bisa.</p>
+              ) : null}
               {awaitingQris && !result.qris?.payload ? <p className="text-sm text-muted-foreground">Pelanggan mengetik nominal sendiri.</p> : null}
               {result.change !== null ? (
                 <div className="w-full rounded-xl bg-success/10 px-4 py-3 text-success-strong">

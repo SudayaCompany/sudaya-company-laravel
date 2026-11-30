@@ -57,6 +57,15 @@ class OrderActionController
         return back();
     }
 
+    /** Admin: koreksi pesanan yang uangnya sudah diterima tetapi tercatat belum dibayar/kedaluwarsa. */
+    public function correctPayment(Request $request, string $order): RedirectResponse
+    {
+        $this->workflow->correctPayment($request->user(), ['orderId' => $order, 'method' => $request->input('method'), 'reason' => $request->input('reason')], AuditContext::fromRequest($request));
+        Inertia::flash('success', 'Pembayaran dikoreksi menjadi lunas.');
+
+        return back();
+    }
+
     public function cancel(Request $request, string $order): RedirectResponse
     {
         $result = $this->workflow->cancel($request->user(), ['orderId' => $order, 'reason' => $request->input('reason')], AuditContext::fromRequest($request));

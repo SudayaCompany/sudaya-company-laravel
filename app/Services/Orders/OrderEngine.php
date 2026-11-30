@@ -45,6 +45,7 @@ final class OrderEngine
         private AuditLogger $audit,
         private AccessLoader $access,
         private Storefront $storefront,
+        private Apiqris $apiqris,
     ) {}
 
     /**
@@ -595,6 +596,8 @@ final class OrderEngine
         }
         $method = DB::table('payments')->where('order_id', $order->id)->orderBy('created_at')->value('method');
         $awaitingQris = $method === 'qris' && $order->payment_status === 'pending' && $order->custom_request_status !== 'pending';
+        // APIQris aktif: QR dinamis (nominal + kode unik) dan lunas otomatis; gagal → QRIS statis.
+        $invoice = $awaitingQris ? $this->apiqris->invoice($order->id) : null;
 
         return [
             ...$this->publicOrder($order),
@@ -613,7 +616,10 @@ final class OrderEngine
             // kasir mengisi harga permintaan di luar menu (total final dulu, baru bayar).
             'qrisImageUrl' => $awaitingQris ? MenuImages::url($order->qris_image_path) : null,
             // QR dengan nominal pesanan terisi (dibuat dari kode QRIS statis outlet bila terbaca).
-            'qrisPayload' => $awaitingQris && $order->qris_payload !== null && (int) $order->total > 0 ? Qris::withAmount($order->qris_payload, (int) $order->total) : null,
+            'qrisPayload' => $invoice['qris'] ?? ($awaitingQris && $order->qris_payload !== null && (int) $order->total > 0 ? Qris::withAmount($order->qris_payload, (int) $order->total) : null),
+            // Yang harus dibayar (total + kode unik APIQris) dan apakah lunas terdeteksi otomatis.
+            'qrisAmount' => $invoice['amount'] ?? null,
+            'qrisAuto' => $invoice !== null,
             // Nomor WhatsApp kontak (Admin → Konten situs) untuk kirim bukti bayar QRIS; konfirmasi tetap oleh kasir.
             'proofWhatsapp' => $awaitingQris ? SiteContent::forPublic($order->brand_id)['whatsapp'] : null,
             'lines' => $this->lines([$order->id])[$order->id] ?? [],
