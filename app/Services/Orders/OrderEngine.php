@@ -39,7 +39,7 @@ final class OrderEngine
 
     public const ORDER_PAGE_SIZE = 25;
 
-    private const OUTLET_COLUMNS = ['id', 'code', 'name', 'company_id', 'brand_id', 'timezone', 'order_number_prefix', 'pending_payment_ttl_minutes', 'is_active', 'qris_image_path'];
+    private const OUTLET_COLUMNS = ['id', 'code', 'name', 'company_id', 'brand_id', 'timezone', 'order_number_prefix', 'pending_payment_ttl_minutes', 'is_active', 'qris_image_path', 'address'];
 
     public function __construct(
         private AuditLogger $audit,
@@ -441,7 +441,7 @@ final class OrderEngine
             'meeting' => (bool) $order->is_meeting,
             'cancelReason' => $order->cancel_reason,
             'expiresAt' => $this->iso($order->expires_at),
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'timezone' => $outlet->timezone],
+            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'code' => $outlet->code, 'address' => $outlet->address, 'timezone' => $outlet->timezone],
             'lines' => $this->lines([$order->id])[$order->id] ?? [],
             'payments' => $payments->map(fn ($p) => [
                 'id' => $p->id,

@@ -126,7 +126,7 @@ export type StaffOrder = {
   expiresAt: string | null;
   paidAt: string | null;
   pendingApproval: { id: string; reason: string; requestedBy: string; requestedByName: string; createdAt: string } | null;
-  outlet: { id: string; name: string; timezone: string };
+  outlet: { id: string; name: string; code: string; address: string | null; timezone: string };
   lines: OrderLine[];
   payments: {
     id: string;

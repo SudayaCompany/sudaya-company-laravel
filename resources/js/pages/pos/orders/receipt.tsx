@@ -2,6 +2,7 @@ import { Head } from "@inertiajs/react";
 import { PrinterIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
 import { formatRupiah } from "@/lib/format";
 import { ORDER_TYPE_LABELS, type StaffOrder } from "@/lib/orders";
@@ -82,7 +83,8 @@ export default function ReceiptPage({ order }: { order: StaffOrder }) {
       >
         <header className="text-center">
           <p className="text-base font-bold">SUDAYA COFFEE</p>
-          <p>{order.outlet.name}</p>
+          {/* Alamat outlet (Admin → Outlet), bukan nama outlet. */}
+          {order.outlet.address ? <p>{order.outlet.address}</p> : null}
         </header>
         <hr className="my-2 border-dashed border-black" />
         <p className="text-center text-2xl font-bold">{order.orderNumber ?? order.reference}</p>
@@ -154,6 +156,11 @@ export default function ReceiptPage({ order }: { order: StaffOrder }) {
         {order.status === "cancelled" ? <p className="mt-1 text-center font-bold">*** DIBATALKAN ***</p> : null}
         <hr className="my-2 border-dashed border-black" />
         <p className="text-center">Terima kasih!</p>
+        {/* QR ulasan outlet (sama dengan QR di meja): pelanggan scan dari struk. */}
+        <div className="mt-2 flex flex-col items-center">
+          <p className="text-center">Beri ulasan, scan:</p>
+          <QrCode value={`${window.location.origin}/feedback?outlet=${encodeURIComponent(order.outlet.code)}`} label="QR ulasan" className={paper === 58 ? "size-[30mm]" : "size-[38mm]"} />
+        </div>
       </article>
     </div>
   );
