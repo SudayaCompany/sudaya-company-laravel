@@ -45,7 +45,7 @@ export default function FeedbackQr({ outlet }: { outlet: { id: string; code: str
         </div>
         <p className="text-2xl font-black print:text-4xl">Beri kami ulasan</p>
         <p className="-mt-2 text-lg tracking-widest">★★★★★</p>
-        <QrCode value={url} label={`QR ulasan ${outlet.name}`} className="size-44 print:size-[7.5cm]" />
+        <QrCode value={url} label={`QR ulasan ${outlet.name}`} className="size-44 print:size-[9.5cm]" />
         <p className="px-4 text-xs">Pindai QR · pilih bintang · tulis masukanmu. Tanpa login, hanya 1 menit.</p>
       </div>
     </div>
