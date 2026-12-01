@@ -100,9 +100,18 @@ export default function OutletQr({ outlet, tables }: Props) {
                 <Brand tone="light" className="text-xl" />
                 <p className="text-[11px] tracking-[0.2em] uppercase">{outlet.name}</p>
               </div>
-              <p className="text-sm font-semibold tracking-wide uppercase">{table.number === null ? "Pesan di sini" : "Pesan divisi"}</p>
-              <p className="-mt-2 text-5xl font-black print:text-7xl">{table.number ?? "UMUM"}</p>
-              <QrCode value={tableUrl(outlet.code, table.number)} label={`QR pesan ${table.number ?? "umum"}`} className="size-44 print:size-[7.5cm]" />
+              {/* QR umum: tanpa judul, QR diperbesar mengisi ruang judul. */}
+              {table.number === null ? null : (
+                <>
+                  <p className="text-sm font-semibold tracking-wide uppercase">Pesan divisi</p>
+                  <p className="-mt-2 text-5xl font-black print:text-7xl">{table.number}</p>
+                </>
+              )}
+              <QrCode
+                value={tableUrl(outlet.code, table.number)}
+                label={`QR pesan ${table.number ?? "umum"}`}
+                className={table.number === null ? "size-44 print:size-[9.5cm]" : "size-44 print:size-[7.5cm]"}
+              />
               <ol className="grid w-full grid-cols-3 gap-2 px-4 text-[11px] leading-tight font-medium">
                 <li className="flex flex-col items-center gap-1">
                   <span className="flex size-6 items-center justify-center rounded-full border-2 border-black font-bold">1</span>Pindai QR
