@@ -356,6 +356,27 @@ class PaymentFlowTest extends LiveTestCase
         $this->expectAccess('conflict', fn () => $fix('managerA'), '/sudah lunas/');
     }
 
+    public function test_pesanan_manual_tanggal_mundur_ikut_tanggal_itu(): void
+    {
+        $this->freshSession();
+        $tz = 'Asia/Jakarta';
+        $twoDaysAgo = now($tz)->subDays(2)->toDateString();
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->subDays(8)->toDateString()]), '/7 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->addDay()->toDateString()]), '/7 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => '2026-02-30']), '/7 hari/');
+
+        $created = $this->order(overrides: ['orderDate' => $twoDaysAgo]);
+        $paid = $this->pay($created['orderId']);
+        $row = DB::selectOne('select business_date::text as bd, (created_at at time zone ?)::date::text as cd, (paid_at at time zone ?)::date::text as pd, order_number from orders where id = ?', [$tz, $tz, $created['orderId']]);
+        $this->assertSame([$twoDaysAgo, $twoDaysAgo, $twoDaysAgo, $paid['orderNumber']], [$row->bd, $row->cd, $row->pd, $row->order_number]);
+        $this->assertSame((int) substr($paid['orderNumber'], -3), (int) DB::table('order_number_counters')->where('outlet_id', $this->outletId())->where('business_date', $twoDaysAgo)->value('last_number'));
+        $this->assertSame($twoDaysAgo, json_decode(DB::table('audit_logs')->where('entity_id', $created['orderId'])->where('action', 'order.created')->value('after'), true)['orderDate']);
+
+        // Tanggal hari ini = pesanan biasa.
+        $today = $this->order(overrides: ['orderDate' => now($tz)->toDateString()]);
+        $this->assertNull($this->row($today['orderId'])->business_date);
+    }
+
     // --- Stok produk jadi (keputusan owner 9 November 2026) ---------------------------------
 
     private function stock(): string

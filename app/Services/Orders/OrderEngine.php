@@ -201,6 +201,9 @@ final class OrderEngine
         if ($input['paymentMethod'] === 'qris' && $row->qris_image_path === null) {
             throw new AccessException('invalid', 'QRIS belum tersedia di outlet ini. Silakan pilih tunai.');
         }
+        // Pesanan manual yang lupa dicatat (keputusan owner 1 Desember 2026): kasir boleh memilih
+        // tanggal sampai 7 hari ke belakang; tanggal pesanan, nomor antrean, bayar, dan laporan ikut tanggal itu.
+        $backdate = $isPos ? self::backdate(is_array($raw) ? ($raw['orderDate'] ?? null) : null, $row->timezone) : null;
         if ($isPos) {
             if ($row->company_id !== $actor->company_id) {
                 throw new AccessException('not_found', 'Pesanan tidak ditemukan.');
@@ -232,7 +235,7 @@ final class OrderEngine
         $token = $isPos ? null : GuestTokens::create();
         $requestHash = CheckoutInput::requestHash($input);
 
-        return DB::transaction(function () use ($channel, $row, $actor, $input, $quote, $subtotal, $total, $payOnDelivery, $meeting, $token, $requestHash, $context) {
+        return DB::transaction(function () use ($channel, $row, $actor, $input, $quote, $subtotal, $total, $payOnDelivery, $meeting, $token, $requestHash, $backdate, $context) {
             // Permintaan di luar menu: baris tanpa harga (status pending) yang diisi kasir sebelum
             // pembayaran bisa diterima; total awal hanya menu yang ada di daftar.
             $inserted = DB::selectOne(
@@ -333,6 +336,13 @@ final class OrderEngine
                 'amount' => $total,
                 'created_by' => $actor?->id,
             ]);
+            if ($backdate !== null) {
+                // Jam tetap jam sekarang, tanggal mundur. business_date terisi = penanda bagi settle().
+                DB::update(
+                    'update orders set created_at = (?::date + (now() at time zone ?)::time) at time zone ?, business_date = ?::date where id = ?',
+                    [$backdate, $row->timezone, $row->timezone, $backdate, $orderId],
+                );
+            }
 
             $this->audit->record([
                 'company_id' => $row->company_id,
@@ -352,6 +362,7 @@ final class OrderEngine
                     'paymentMethod' => $input['paymentMethod'],
                     // Hanya dicatat bila ada; isi audit pesanan biasa tidak berubah.
                     ...($input['customRequest'] !== null ? ['customRequest' => true] : []),
+                    ...($backdate !== null ? ['orderDate' => $backdate] : []),
                 ],
             ], $context);
             if ($payOnDelivery) {
@@ -761,6 +772,21 @@ final class OrderEngine
         }
 
         return $map;
+    }
+
+    /** Tanggal pesanan manual (Y-m-d): hari ini s.d. 7 hari lalu menurut zona outlet; null = hari ini. */
+    public static function backdate(mixed $value, string $timezone): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $today = CarbonImmutable::now($timezone)->startOfDay();
+        $date = is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 ? CarbonImmutable::createFromFormat('!Y-m-d', $value, $timezone) : false;
+        if ($date === false || $date->format('Y-m-d') !== $value || $date->gt($today) || $date->lt($today->subDays(7))) {
+            throw new AccessException('invalid', 'Tanggal pesanan hanya boleh hari ini sampai 7 hari ke belakang.');
+        }
+
+        return $date->eq($today) ? null : $value;
     }
 
     private function loadOutlet(string $column, string $value): ?object

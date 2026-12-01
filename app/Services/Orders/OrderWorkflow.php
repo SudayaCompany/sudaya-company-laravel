@@ -184,10 +184,13 @@ final class OrderWorkflow
             // Bahan resep/BOM ikut dipotong tanpa pernah menolak pembayaran (kekurangan dicatat).
             $sales = InventoryLedger::postSale($locked->id, $locked->outlet_id, $actor?->id);
 
-            $queue = self::nextQueueNumber($locked->outlet_id);
+            // business_date sudah terisi sebelum lunas = pesanan manual bertanggal mundur (OrderEngine::backdate):
+            // nomor antrean dan waktu bayar ikut tanggal itu agar struk dan laporan sesuai.
+            $backdated = $locked->business_date !== null;
+            $queue = self::nextQueueNumber($locked->outlet_id, $backdated ? (string) $locked->business_date : null);
             $change = $method === 'cash' ? $tendered - $total : null;
             // Diambil SETELAH lock counter: urutan paid_at sama dengan urutan nomor antrean.
-            $paidAt = DB::selectOne('select clock_timestamp() as t')->t;
+            $paidAt = $backdated ? $locked->created_at : DB::selectOne('select clock_timestamp() as t')->t;
             $this->recordPayment($locked, $actor, $method, $total, $cashSession, $tendered, $change, $paidAt);
 
             DB::table('orders')->where('id', $locked->id)->update([
@@ -361,15 +364,15 @@ final class OrderWorkflow
      *
      * @return array{businessDate: string, queueNumber: int, orderNumber: string}
      */
-    public static function nextQueueNumber(string $outletId): array
+    public static function nextQueueNumber(string $outletId, ?string $businessDate = null): array
     {
         $outlet = DB::table('outlets')->where('id', $outletId)->first(['id', 'timezone', 'order_number_prefix']);
         $counter = DB::selectOne(
             'insert into order_number_counters (outlet_id, business_date, last_number)
-             values (?, (clock_timestamp() at time zone ?)::date, 1)
+             values (?, coalesce(?::date, (clock_timestamp() at time zone ?)::date), 1)
              on conflict (outlet_id, business_date) do update set last_number = order_number_counters.last_number + 1
              returning business_date, last_number',
-            [$outlet->id, $outlet->timezone],
+            [$outlet->id, $businessDate, $outlet->timezone],
         );
         $queueNumber = (int) $counter->last_number;
 

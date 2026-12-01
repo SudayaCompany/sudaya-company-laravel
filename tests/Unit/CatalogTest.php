@@ -265,6 +265,30 @@ class CatalogTest extends TestCase
         }
     }
 
+    public function test_foto_produk_dikompres_otomatis_jadi_webp_maks_1200px(): void
+    {
+        // Foto "HP" 2000×1500 berisi noise acak (BMP 24-bit → JPEG): > 2 MB, hasil wajib WebP 1200 px dan jauh lebih kecil.
+        [$w, $h] = [2000, 1500];
+        $pixels = random_bytes($w * $h * 3);
+        $bmp = 'BM'.pack('VvvV', 54 + strlen($pixels), 0, 0, 54).pack('VVVvvVVVVVV', 40, $w, $h, 1, 24, 0, strlen($pixels), 2835, 2835, 0, 0).$pixels;
+        $src = imagecreatefromstring($bmp);
+        ob_start();
+        imagejpeg($src, null, 95);
+        $jpeg = (string) ob_get_clean();
+        $this->assertGreaterThan(MenuImages::MAX_BYTES, strlen($jpeg), 'fixture harus > 2 MB');
+
+        $photo = MenuImages::readProductPhoto(UploadedFile::fake()->createWithContent('hp.jpg', $jpeg));
+        $this->assertSame(['webp', 'image/webp'], [$photo['ext'], $photo['contentType']]);
+        $this->assertSame(['ext' => 'webp', 'contentType' => 'image/webp'], MenuImages::detect($photo['bytes']));
+        $this->assertSame([1200, 900], array_slice(getimagesizefromstring($photo['bytes']), 0, 2));
+        $this->assertLessThan(strlen($jpeg) / 4, strlen($photo['bytes']));
+
+        $big = UploadedFile::fake()->createWithContent('big.jpg', "\xFF\xD8\xFF".str_repeat("\0", MenuImages::PHOTO_MAX_BYTES));
+        $this->expectInvalid(fn () => MenuImages::readProductPhoto($big), 'Ukuran foto maksimal 15 MB.');
+        $this->expectInvalid(fn () => MenuImages::readProductPhoto(UploadedFile::fake()->createWithContent('rusak.jpg', "\xFF\xD8\xFF".str_repeat('x', 100))), 'Foto tidak bisa dibaca atau resolusinya terlalu besar (maks. 50 MP).');
+        $this->assertNull(MenuImages::readProductPhoto(null));
+    }
+
     public function test_file_lebih_dari_2_mb_ditolak_tanpa_file_null(): void
     {
         $big = UploadedFile::fake()->createWithContent('big.jpg', "\xFF\xD8\xFF".str_repeat("\0", 2 * 1024 * 1024));

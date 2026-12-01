@@ -17,7 +17,8 @@ import { useInlineFlashError } from "@/lib/feedback";
 import { formatRupiah } from "@/lib/format";
 
 // Sama dengan server (MenuImages); di sini hanya untuk umpan balik cepat.
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+// Server mengompres otomatis (WebP, sisi terpanjang 1200 px); batas unggah 15 MB.
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 type Product = {
@@ -91,7 +92,7 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setImageError("Ukuran foto maksimal 2 MB.");
+      setImageError("Ukuran foto maksimal 15 MB.");
       event.target.value = "";
       return;
     }
@@ -262,7 +263,7 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
             ) : (
               <div className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground">
                 <ImagePlusIcon className="size-8" aria-hidden />
-                <span className="text-xs">JPG, PNG, WebP · maks 2 MB</span>
+                <span className="text-xs">JPG, PNG, WebP · maks 15 MB · dikompres otomatis</span>
               </div>
             )}
           </div>

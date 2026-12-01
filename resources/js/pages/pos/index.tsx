@@ -374,6 +374,8 @@ function PosCart({
   const [locationNote, setLocationNote] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [notes, setNotes] = useState("");
+  // Pesanan lupa dicatat: tanggal mundur maks. 7 hari (dicek ulang server). Kosong = hari ini.
+  const [orderDate, setOrderDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [tendered, setTendered] = useState("");
@@ -414,6 +416,7 @@ function PosCart({
     setLocationNote("");
     setDeliveryAddress("");
     setNotes("");
+    setOrderDate("");
     setError(null);
     setTendered("");
     setMethod("cash");
@@ -431,6 +434,7 @@ function PosCart({
       locationNote: type === "dine_in" ? locationNote.trim() || undefined : undefined,
       deliveryAddress: type === "delivery" ? deliveryAddress.trim() || undefined : undefined,
       notes: notes.trim() || undefined,
+      orderDate: orderDate || undefined,
       paymentMethod: qris ? "qris" : "cash",
       lines: lines.map((l) => ({ productId: l.product.id, modifierIds: l.modifierIds, quantity: l.quantity, notes: l.notes ?? undefined })),
     };
@@ -626,6 +630,23 @@ function PosCart({
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Catatan pesanan" aria-label="Catatan pesanan" maxLength={300} />
             </div>
           )}
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="pos-order-date">Tanggal pesanan</Label>
+            <Input
+              id="pos-order-date"
+              type="date"
+              value={orderDate || localDate(0)}
+              min={localDate(7)}
+              max={localDate(0)}
+              onChange={(e) => {
+                idempotencyKey.current = null;
+                setOrderDate(e.target.value === localDate(0) ? "" : e.target.value);
+              }}
+            />
+            {orderDate ? (
+              <p className="text-xs text-warning-strong">Dicatat untuk tanggal {orderDate}: struk, nomor antrean, dan laporan ikut tanggal ini.</p>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -752,6 +773,13 @@ function printReceipt(orderId: string) {
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   frame.src = url;
   document.body.appendChild(frame);
+}
+
+/** Tanggal lokal perangkat (Y-m-d), `daysAgo` hari ke belakang. */
+function localDate(daysAgo: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function qrDataUrl(payload: string) {
