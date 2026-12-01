@@ -133,6 +133,7 @@ class ProductController
             'description' => $text('description'),
             'basePrice' => $text('basePrice'),
             'isActive' => in_array($request->input('isActive'), ['on', 'true', true], true),
+            'isBestseller' => in_array($request->input('isBestseller'), ['on', 'true', true], true),
             'modifierGroupIds' => is_array($groupIds) ? array_values(array_filter($groupIds, 'is_string')) : [],
         ];
     }

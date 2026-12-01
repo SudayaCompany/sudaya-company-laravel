@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatMenuPrice, hasMenuPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type Featured = { id: string; name: string; description: string | null; price: number; imageUrl: string | null; category: string | null };
+type Featured = { id: string; name: string; description: string | null; price: number; imageUrl: string | null; isBestseller?: boolean; category: string | null };
 type Cafe = {
   outlet: { code: string; name: string; address: string | null };
   categories: string[];
@@ -498,6 +498,9 @@ function MenuSection({ cafe, orderHref }: { cafe: Cafe; orderHref: string }) {
                 ) : (
                   <CoffeeIcon className="absolute inset-0 m-auto size-10 text-muted-foreground/40" aria-hidden />
                 )}
+                {product.isBestseller ? (
+                  <span className="absolute top-2 left-2 rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold text-brand-foreground shadow">★ Bestseller</span>
+                ) : null}
               </div>
               <div className="flex flex-1 flex-col gap-1 p-4">
                 {product.category ? <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{product.category}</span> : null}

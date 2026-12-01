@@ -367,7 +367,7 @@ final class CatalogAdmin
             ->offset(($page - 1) * self::PRODUCT_PAGE_SIZE)
             ->get([
                 'products.id', 'products.name', 'products.sku', 'products.slug', 'products.image_path',
-                'products.base_price', 'products.is_active', 'products.updated_at', 'categories.name as category_name',
+                'products.base_price', 'products.is_active', 'products.is_bestseller', 'products.updated_at', 'categories.name as category_name',
                 DB::raw("{$manual} as is_available"),
                 DB::raw("{$inventoryUnavailable} as inventory_unavailable"),
                 DB::raw('coalesce(inventory_items.stock_qty > 0 and inventory_items.stock_qty <= inventory_items.minimum_stock, false) as low_stock'),
@@ -381,6 +381,7 @@ final class CatalogAdmin
                 'imageUrl' => MenuImages::url($row->image_path),
                 'basePrice' => (int) $row->base_price,
                 'isActive' => (bool) $row->is_active,
+                'isBestseller' => (bool) $row->is_bestseller,
                 'categoryName' => $row->category_name,
                 'isAvailable' => (bool) $row->is_available,
                 'inventoryUnavailable' => (bool) $row->inventory_unavailable,
@@ -409,6 +410,7 @@ final class CatalogAdmin
             'description' => $product->description,
             'basePrice' => (int) $product->base_price,
             'isActive' => (bool) $product->is_active,
+            'isBestseller' => (bool) $product->is_bestseller,
             'imageUrl' => MenuImages::url($product->image_path),
             'modifierGroupIds' => $this->productGroupIds($product->id),
         ];
@@ -489,6 +491,7 @@ final class CatalogAdmin
                     'categoryId' => $current->category_id,
                     'basePrice' => (int) $current->base_price,
                     'isActive' => (bool) $current->is_active,
+                    'isBestseller' => (bool) $current->is_bestseller,
                 ]);
                 $new = $this->productFields($input);
                 $changes = $this->diff(
@@ -687,6 +690,7 @@ final class CatalogAdmin
             'categoryId' => $input['categoryId'],
             'basePrice' => $input['basePrice'],
             'isActive' => $input['isActive'],
+            'isBestseller' => $input['isBestseller'],
         ];
     }
 
@@ -700,6 +704,7 @@ final class CatalogAdmin
             'category_id' => $input['categoryId'],
             'base_price' => $input['basePrice'],
             'is_active' => $input['isActive'],
+            'is_bestseller' => $input['isBestseller'],
         ];
     }
 

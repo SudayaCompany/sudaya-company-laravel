@@ -11,6 +11,7 @@ import {
   PlusIcon,
   SearchIcon,
   ShoppingBagIcon,
+  StarIcon,
   Trash2Icon,
   UtensilsIcon,
   XIcon,
@@ -38,6 +39,7 @@ export type StorefrontProduct = PricingProduct & {
   description: string | null;
   imageUrl: string | null;
   categoryId: string;
+  isBestseller?: boolean;
   defaultModifierIds: string[];
 };
 
@@ -354,7 +356,7 @@ function ProductCard({ product, large, onOpen }: { product: StorefrontProduct; l
       type="button"
       onClick={onOpen}
       className="group flex cursor-pointer flex-col overflow-hidden rounded-3xl border bg-card text-left transition-[box-shadow,transform] duration-200 hover:shadow-lg active:scale-[0.98] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      aria-label={`${product.name}, ${formatMenuPrice(product.price)}${soldOut ? ", habis" : ""}`}
+      aria-label={`${product.name}${product.isBestseller ? ", bestseller" : ""}, ${formatMenuPrice(product.price)}${soldOut ? ", habis" : ""}`}
     >
       <div className="relative aspect-square overflow-hidden bg-cream">
         {product.imageUrl ? (
@@ -366,6 +368,11 @@ function ProductCard({ product, large, onOpen }: { product: StorefrontProduct; l
             <span className="text-[11px] font-medium tracking-wide uppercase">Foto menyusul</span>
           </span>
         )}
+        {product.isBestseller ? (
+          <span className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold text-brand-foreground shadow" aria-hidden>
+            <StarIcon className="size-3 fill-current" /> Bestseller
+          </span>
+        ) : null}
         {soldOut ? (
           <span className="absolute inset-0 flex items-center justify-center bg-black/45">
             <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-espresso">Habis</span>

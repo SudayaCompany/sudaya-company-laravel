@@ -18,7 +18,7 @@ final class CatalogInput
 
     private const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
 
-    /** @return array{name: string, slug: string, sku: ?string, categoryId: string, description: ?string, basePrice: int, isActive: bool, modifierGroupIds: list<string>} */
+    /** @return array{name: string, slug: string, sku: ?string, categoryId: string, description: ?string, basePrice: int, isActive: bool, isBestseller: bool, modifierGroupIds: list<string>} */
     public static function product(array $raw): array
     {
         $name = self::name($raw['name'] ?? null, 2, 120);
@@ -59,6 +59,7 @@ final class CatalogInput
             'description' => $description,
             'basePrice' => self::integer($raw['basePrice'] ?? null, 'Harga', 0, self::MAX_PRICE, true),
             'isActive' => self::boolean($raw['isActive'] ?? null),
+            'isBestseller' => array_key_exists('isBestseller', $raw) ? self::boolean($raw['isBestseller']) : false,
             'modifierGroupIds' => array_values(array_unique(array_map('strtolower', $groupIds))),
         ];
     }

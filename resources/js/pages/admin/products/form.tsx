@@ -30,6 +30,7 @@ type Product = {
   description: string | null;
   basePrice: number;
   isActive: boolean;
+  isBestseller: boolean;
   modifierGroupIds: string[];
   imageUrl: string | null;
 };
@@ -67,6 +68,7 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
   const [slugTouched, setSlugTouched] = useState(Boolean(product));
   const [price, setPrice] = useState(product ? String(product.basePrice) : "");
   const [isActive, setIsActive] = useState(product?.isActive ?? true);
+  const [isBestseller, setIsBestseller] = useState(product?.isBestseller ?? false);
   const [preview, setPreview] = useState<string | null>(product?.imageUrl ?? null);
   const [removeImage, setRemoveImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +132,7 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
       <input type="hidden" name="brandId" value={brandId} />
       <input type="hidden" name="removeImage" value={removeImage ? "1" : ""} />
       <input type="hidden" name="isActive" value={isActive ? "true" : "false"} />
+      <input type="hidden" name="isBestseller" value={isBestseller ? "true" : "false"} />
 
       <div className="flex flex-col gap-5">
         {error ? (
@@ -301,6 +304,14 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
             <span className="block text-xs text-muted-foreground">Nonaktif = disembunyikan dari customer.</span>
           </span>
           <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Aktif di menu" />
+        </label>
+
+        <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">
+          <span>
+            <span className="font-medium">Bestseller</span>
+            <span className="block text-xs text-muted-foreground">Tampil label "Bestseller" di menu pelanggan.</span>
+          </span>
+          <Switch checked={isBestseller} onCheckedChange={setIsBestseller} aria-label="Tandai bestseller" />
         </label>
 
         <div className="flex gap-2">

@@ -22,6 +22,7 @@ type Row = {
   imageUrl: string | null;
   basePrice: number;
   isActive: boolean;
+  isBestseller: boolean;
   categoryName: string;
   isAvailable: boolean;
   inventoryUnavailable: boolean;
@@ -233,6 +234,7 @@ export default function Products({ brand, outlets, outlet, params, list, categor
                     </TableCell>
                     <TableCell>
                       <Badge variant={product.isActive ? "secondary" : "outline"}>{product.isActive ? "Aktif" : "Nonaktif"}</Badge>
+                      {product.isBestseller ? <Badge className="ml-1">Bestseller</Badge> : null}
                     </TableCell>
                     {outlet ? (
                       <TableCell className="max-w-48 whitespace-normal">
