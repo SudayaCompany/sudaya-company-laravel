@@ -37,9 +37,10 @@ type Site = {
   donationUrl: string | null;
   whatsapp: string | null;
   instagram: string | null;
+  youtube: string | null;
   email: string | null;
   trainings: Training[];
-  links: { whatsapp: string | null; instagram: string | null; email: string | null };
+  links: { whatsapp: string | null; instagram: string | null; youtube: string | null; email: string | null };
 } | null;
 
 const STEPS = [
@@ -332,11 +333,21 @@ function InstagramGlyph({ className }: { className?: string }) {
   );
 }
 
+function YoutubeGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <rect x="2.5" y="5" width="19" height="14" rx="4" />
+      <path d="m10 9.5 5 2.5-5 2.5z" fill="currentColor" />
+    </svg>
+  );
+}
+
 function FooterShell({ site }: { site: Site }) {
   const contacts = site
     ? [
         site.links.whatsapp ? { href: site.links.whatsapp, label: `WhatsApp ${formatPhone(site.whatsapp)}`, icon: <MessageCircleIcon className="size-4" aria-hidden />, external: true } : null,
         site.links.instagram ? { href: site.links.instagram, label: `Instagram @${site.instagram}`, icon: <InstagramGlyph className="size-4" />, external: true } : null,
+        site.links.youtube ? { href: site.links.youtube, label: `YouTube @${site.youtube}`, icon: <YoutubeGlyph className="size-4" />, external: true } : null,
         site.links.email ? { href: site.links.email, label: site.email ?? "", icon: <MailIcon className="size-4" aria-hidden />, external: false } : null,
       ].filter((c) => c !== null)
     : [];

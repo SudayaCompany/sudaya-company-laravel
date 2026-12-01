@@ -17,6 +17,7 @@ type Content = {
   donationUrl: string | null;
   whatsapp: string | null;
   instagram: string | null;
+  youtube: string | null;
   email: string | null;
   trainings: Training[];
 };
@@ -31,6 +32,7 @@ export default function SiteContentPage({ brand, content }: { brand: { id: strin
   const [donationUrl, setDonationUrl] = useState(content.donationUrl ?? "");
   const [whatsapp, setWhatsapp] = useState(content.whatsapp ? `0${content.whatsapp.replace(/^62/, "")}` : "");
   const [instagram, setInstagram] = useState(content.instagram ? `@${content.instagram}` : "");
+  const [youtube, setYoutube] = useState(content.youtube ? `@${content.youtube}` : "");
   const [email, setEmail] = useState(content.email ?? "");
   const [trainings, setTrainings] = useState<Training[]>(content.trainings);
   const [pending, setPending] = useState(false);
@@ -41,7 +43,7 @@ export default function SiteContentPage({ brand, content }: { brand: { id: strin
   const save = () =>
     router.post(
       "/admin/site",
-      { about, programs, donationUrl, whatsapp, instagram, email, trainings },
+      { about, programs, donationUrl, whatsapp, instagram, youtube, email, trainings },
       { preserveScroll: true, onStart: () => setPending(true), onFinish: () => setPending(false) },
     );
 
@@ -160,7 +162,11 @@ export default function SiteContentPage({ brand, content }: { brand: { id: strin
               <Label htmlFor="instagram">Instagram</Label>
               <Input id="instagram" value={instagram} onChange={(e) => setInstagram(e.target.value)} maxLength={120} placeholder="@sudayacoffee" />
             </div>
-            <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="youtube">YouTube</Label>
+              <Input id="youtube" value={youtube} onChange={(e) => setYoutube(e.target.value)} maxLength={120} placeholder="@ZakatSukses" />
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="email">Email</Label>
               <Input id="email" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} />
             </div>

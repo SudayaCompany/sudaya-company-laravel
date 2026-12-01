@@ -44,6 +44,11 @@ class SiteContentTest extends TestCase
         $this->assertSame('6281234567890', SiteContent::whatsapp('+62 812 3456 7890'));
         $this->assertSame('6281234567890', SiteContent::whatsapp('81234567890'));
         $this->assertSame('sudayacoffee', SiteContent::instagram('@sudayacoffee'));
+        $this->assertSame('sudayacoffee', SiteContent::instagram('https://www.instagram.com/sudayacoffee/'));
+        foreach (['@ZakatSukses', 'ZakatSukses', 'www.youtube.com/@ZakatSukses', 'https://www.youtube.com/@ZakatSukses/'] as $input) {
+            $this->assertSame('ZakatSukses', SiteContent::youtube($input), $input);
+        }
+        $this->rejects($this->valid(['youtube' => '@nama dengan spasi']), '/YouTube tidak valid/');
     }
 
     public function test_kontak_kosong_boleh_dan_tautan_wajib_https(): void
@@ -78,6 +83,6 @@ class SiteContentTest extends TestCase
         $this->assertArrayNotHasKey('tidakDikenal', $merged);
         $this->assertSame(SiteContent::DEFAULTS['programs'], $merged['programs']);
         $this->assertSame('https://sahabatberbagi.org', $merged['donationUrl']);
-        $this->assertSame([null, null, null], [$merged['whatsapp'], $merged['instagram'], $merged['email']]);
+        $this->assertSame([null, 'sudayacoffee', 'ZakatSukses', null], [$merged['whatsapp'], $merged['instagram'], $merged['youtube'], $merged['email']]);
     }
 }

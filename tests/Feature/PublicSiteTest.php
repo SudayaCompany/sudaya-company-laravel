@@ -27,7 +27,8 @@ class PublicSiteTest extends TestCase
         $this->assertSame('https://sahabatberbagi.org', $site['donationUrl']);
         $this->assertSame(['Pelatihan Kopi', 'Pemberdayaan Petani Kopi'], array_column($site['programs'], 'title'));
         $this->assertSame([], $site['trainings']);
-        $this->assertSame(['whatsapp' => null, 'instagram' => null, 'email' => null], $site['links'], 'kontak kosong sampai diisi owner');
+        // Instagram & YouTube resmi tampil bawaan; WhatsApp/email menunggu diisi owner.
+        $this->assertSame(['whatsapp' => null, 'instagram' => 'https://instagram.com/sudayacoffee', 'youtube' => 'https://www.youtube.com/@ZakatSukses', 'email' => null], $site['links']);
     }
 
     public function test_pengaturan_konten_situs_wajib_login(): void

@@ -21,7 +21,7 @@ class SiteContentController
 
     public function update(Request $request): RedirectResponse
     {
-        $this->site->update($request->user(), $request->only(['about', 'programs', 'donationUrl', 'whatsapp', 'instagram', 'email', 'trainings']), AuditContext::fromRequest($request));
+        $this->site->update($request->user(), $request->only(['about', 'programs', 'donationUrl', 'whatsapp', 'instagram', 'youtube', 'email', 'trainings']), AuditContext::fromRequest($request));
         Inertia::flash('success', 'Konten situs disimpan dan langsung tampil di halaman depan.');
 
         return back();
