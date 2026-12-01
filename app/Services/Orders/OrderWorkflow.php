@@ -36,8 +36,8 @@ final class OrderWorkflow
      * yang sudah lunas tidak mendapat nomor antrean kedua.
      *
      * Race dengan kedaluwarsa: baris order dikunci di sini, dan fungsi expiry memakai
-     * SKIP LOCKED, jadi hanya salah satu yang menang. Order yang sudah lewat
-     * expires_at (waktu DB) ditolak dan langsung dikedaluwarsakan.
+     * SKIP LOCKED, jadi hanya salah satu yang menang. Order yang lewat expires_at tetapi
+     * belum dibatalkan scheduler tetap dilunasi; yang sudah dibatalkan ditolak.
      *
      * @return array{orderNumber: ?string, change: ?int, alreadyPaid: bool}
      */
@@ -158,9 +158,9 @@ final class OrderWorkflow
     /** Pelunasan bersama tunai/QRIS: kunci order, nomor antrean, potong stok, audit. actor null = otomatis (APIQris). */
     private function settle(?User $actor, object $order, string $method, ?int $tendered, AuditContext $context): array
     {
-        $result = DB::transaction(function () use ($actor, $order, $method, $tendered, $context) {
-            // Kunci baris order: pembayaran bersamaan untuk order yang sama antre di sini.
-            $locked = DB::selectOne('select *, (expires_at is not null and expires_at <= now()) as is_expired from orders where id = ? for update', [$order->id]);
+        return DB::transaction(function () use ($actor, $order, $method, $tendered, $context) {
+            // Kunci baris order: pembayaran bersamaan untuk order yang sama antre di sini (scheduler expiry SKIP LOCKED).
+            $locked = DB::selectOne('select * from orders where id = ? for update', [$order->id]);
             if ($locked->payment_status === 'paid') {
                 return ['orderNumber' => $locked->order_number, 'change' => null, 'alreadyPaid' => true];
             }
@@ -171,12 +171,8 @@ final class OrderWorkflow
             if ($locked->pay_on_delivery) {
                 return $this->settleOnDelivery($actor, $locked, $method, $tendered, $context);
             }
-            if ($locked->status === 'pending_payment' && $locked->is_expired) {
-                // Commit pembatalan otomatis (fungsi yang sama dengan pg_cron), lalu tolak.
-                DB::select('select public.expire_pending_orders(1, ?::uuid)', [$locked->id]);
-
-                return 'expired';
-            }
+            // Lewat expires_at tetapi belum dibatalkan scheduler: uang sudah diterima (kasir mengecek /
+            // webhook lunas), jadi tetap dilunasi, bukan dibatalkan (keputusan owner 1 Desember 2026).
             if ($locked->status !== 'pending_payment') {
                 throw new AccessException('conflict', $locked->payment_status === 'expired' ? self::EXPIRED_MESSAGE : 'Pesanan ini tidak sedang menunggu pembayaran.');
             }
@@ -216,12 +212,6 @@ final class OrderWorkflow
 
             return ['orderNumber' => $queue['orderNumber'], 'change' => $change, 'alreadyPaid' => false];
         });
-
-        if ($result === 'expired') {
-            throw new AccessException('conflict', self::EXPIRED_MESSAGE);
-        }
-
-        return $result;
     }
 
     /**

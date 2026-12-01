@@ -179,7 +179,15 @@ final class OrderEngine
         if (! $isPos && ($nameError = CheckoutInput::requireCustomerName($input)) !== null) {
             throw new AccessException('invalid', $nameError);
         }
-        if (! $isPos && ($departmentError = CheckoutInput::requireDepartment($input)) !== null) {
+        // QR divisi (keputusan owner 1 Desember 2026): diambil di counter, divisi = nama QR meja yang
+        // dipindai (dicek terdaftar setelah insert), nomor telepon wajib. QR umum (qr_counter): tanpa divisi.
+        if ($channel === 'qr_table' && $input['type'] === 'takeaway' && $input['tableNumber'] !== null) {
+            $input['department'] = $input['tableNumber'];
+            if ($input['customerPhone'] === null) {
+                throw new AccessException('invalid', 'Nomor telepon wajib diisi.');
+            }
+        }
+        if (! $isPos && $channel !== 'qr_counter' && ($departmentError = CheckoutInput::requireDepartment($input)) !== null) {
             throw new AccessException('invalid', $departmentError);
         }
         $row = isset($outlet['id'])
@@ -270,7 +278,7 @@ final class OrderEngine
             // QR meja (EXT-026): meja harus terdaftar dan aktif di outlet ini. Dicek setelah insert
             // agar retry order lama tetap dikembalikan; order baru yang gagal ikut di-rollback.
             // POS, kiosk, web, dan takeaway dari QR meja tidak terpengaruh.
-            if ($channel === 'qr_table' && $input['type'] === 'dine_in') {
+            if ($channel === 'qr_table' && ($input['type'] === 'dine_in' || ($input['type'] === 'takeaway' && $input['tableNumber'] !== null))) {
                 if ($input['tableNumber'] === null) {
                     throw new AccessException('invalid', 'Nomor meja wajib untuk pesanan dari QR meja.');
                 }

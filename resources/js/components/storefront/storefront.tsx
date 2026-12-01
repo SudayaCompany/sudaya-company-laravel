@@ -622,6 +622,9 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
   const kiosk = cart.mode === "kiosk";
   // QR divisi (QR meja kantor selain ruang rapat): tanpa antar, ambil di counter; divisi = nama QR yang dipindai.
   const division = cart.channel === "qr_table" && !cart.meeting ? cart.table : null;
+  // QR umum (?src=qr): cukup nama + metode bayar, ambil di counter.
+  const umum = cart.channel === "qr_counter";
+  const simple = !!division || umum;
   const [type, setType] = useState<OrderType>(cart.table && !division ? "dine_in" : "takeaway");
   const [error, setError] = useState<string | null>(null);
   const [submitting, startSubmit] = useTransition();
@@ -651,7 +654,11 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
       invalid("Isi nama dan nomor telepon Anda.", nameOk ? "customerPhone" : "customerName");
       return;
     }
-    if (!nameOk || (division ?? text("department") ?? "").length < 2) {
+    if (umum && !nameOk) {
+      invalid("Isi nama Anda.", "customerName");
+      return;
+    }
+    if (!umum && (!nameOk || (division ?? text("department") ?? "").length < 2)) {
       invalid("Isi nama dan department Anda.", nameOk ? "department" : "customerName");
       return;
     }
@@ -670,11 +677,12 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           type,
           customerName: text("customerName"),
           customerPhone: text("customerPhone"),
-          tableNumber: type === "dine_in" ? text("tableNumber") : undefined,
+          // QR divisi: nama QR dikirim agar server mengisi divisi dari meja terdaftar.
+          tableNumber: division ?? (type === "dine_in" ? text("tableNumber") : undefined),
           locationNote: type === "dine_in" && !desk ? text("locationNote") : undefined,
           floor: type === "dine_in" && desk && !cart.meeting ? text("floor") : undefined,
           area: type === "dine_in" && desk && !cart.meeting ? text("area") : undefined,
-          department: division ?? text("department"),
+          department: umum ? undefined : (division ?? text("department")),
           deliveryAddress: type === "delivery" ? text("deliveryAddress") : undefined,
           notes: text("notes"),
           customRequest: text("customRequest"),
@@ -708,7 +716,9 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           <SheetTitle className={kiosk ? "text-2xl" : undefined}>Checkout</SheetTitle>
         </div>
         <SheetDescription>
-          {division
+          {umum
+            ? "Isi nama dan pilih pembayaran, lalu ambil pesanan di counter."
+            : division
             ? `Pesanan divisi ${division}. Isi nama dan nomor telepon, lalu ambil pesanan di counter.`
             : desk
             ? meetingBill
@@ -721,9 +731,14 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
       </SheetHeader>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        {division ? (
+        {simple ? (
           <p className="rounded-xl border border-espresso/15 bg-espresso/5 p-3 text-sm">
-            Divisi: <span className="font-semibold">{division}</span> · ambil di counter
+            {division ? (
+              <>
+                Divisi: <span className="font-semibold">{division}</span> ·{" "}
+              </>
+            ) : null}
+            Ambil di counter
           </p>
         ) : (
         <fieldset className="flex flex-col gap-2">
@@ -796,7 +811,7 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           <Input id="customerName" name="customerName" required minLength={2} maxLength={60} autoComplete="name" className={fieldClass} />
         </div>
 
-        {division ? null : (
+        {simple ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="department">Department</Label>
           <Input
@@ -813,7 +828,7 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
         )}
 
         {/* Ambil sendiri di counter (QR meja kantor): cukup nama dan department. */}
-        {kiosk || (desk && type === "takeaway" && !division) ? null : (
+        {kiosk || umum || (desk && type === "takeaway" && !division) ? null : (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="customerPhone" className="inline-flex items-center gap-1.5">
               {desk ? <MessageCircleIcon className="size-4 text-success-strong" aria-hidden /> : null}

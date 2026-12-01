@@ -128,6 +128,15 @@ class DeskOrderTest extends LiveTestCase
         return app(OrderWorkflow::class)->updateStatus($this->actor('cashierA'), ['orderId' => $orderId, 'from' => $from, 'to' => $to], $this->audit());
     }
 
+    public function test_qr_divisi_divisi_dari_qr_dan_telepon_wajib(): void
+    {
+        // Divisi dari nama QR meja, bukan dari isian pelanggan.
+        $order = $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash', 'department' => 'Lain', 'floor' => null, 'area' => null]);
+        $this->assertSame(['L3-12', 'takeaway'], [DB::table('orders')->where('id', $order['orderId'])->value('customer_department'), DB::table('orders')->where('id', $order['orderId'])->value('type')]);
+        $this->expectAccess('invalid', fn () => $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash', 'customerPhone' => null]), '/telepon wajib/');
+        $this->expectAccess('invalid', fn () => $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash', 'tableNumber' => 'TIDAKADA']), '/tidak terdaftar/');
+    }
+
     public function test_qris_outlet_tanpa_biaya_antar(): void
     {
         $settings = app(OutletSettings::class);
@@ -361,7 +370,7 @@ class DeskOrderTest extends LiveTestCase
         // Pesanan masuk kasir menampilkan pesanan yang menunggu dibayar (alarm ikut berbunyi); barista tidak.
         $outlet = ['id' => static::$fixture['A']['outletId']];
         $awaiting = collect(app(OrderEngine::class)->awaitingPayment($this->actor('cashierA'), $outlet))->firstWhere('id', $pickup['orderId']);
-        $this->assertSame(['takeaway', 'Fundraising'], [$awaiting['type'] ?? null, $awaiting['customerDepartment'] ?? null]);
+        $this->assertSame(['takeaway', 'L3-12'], [$awaiting['type'] ?? null, $awaiting['customerDepartment'] ?? null]);
         $this->assertSame([], app(OrderEngine::class)->awaitingPayment($this->actor('baristaA'), $outlet));
         $cash = app(OrderWorkflow::class)->confirmCash($this->actor('cashierA'), ['orderId' => $pickup['orderId'], 'tenderedAmount' => 60_000], $this->audit());
         $this->assertNull(collect(app(OrderEngine::class)->awaitingPayment($this->actor('cashierA'), $outlet))->firstWhere('id', $pickup['orderId']), 'sudah dibayar: keluar dari daftar');

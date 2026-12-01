@@ -202,7 +202,8 @@ class OrderEngineTest extends LiveTestCase
         $pos = $this->pos($this->checkout(['customerName' => null]), 'cashierA');
         $kiosk = $this->guest($this->checkout(), 'kiosk');
         $web = $this->guest($this->checkout(), 'website');
-        $counter = $this->guest($this->checkout(), 'qr_counter');
+        // QR umum: cukup nama + metode bayar, tanpa divisi.
+        $counter = $this->guest($this->checkout(['department' => null]), 'qr_counter');
 
         $posRow = $this->orderRow($pos['orderId']);
         $this->assertSame(['pos', $f['cashierA']['id'], null], [$posRow->channel, $posRow->created_by, $posRow->access_token_hash]);

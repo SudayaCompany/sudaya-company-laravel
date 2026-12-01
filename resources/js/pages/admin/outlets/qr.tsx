@@ -14,9 +14,14 @@ type Props = {
 };
 
 /** Alamat QR meja: halaman pesan customer untuk outlet + meja ini (domain web yang sedang dipakai). */
-function tableUrl(code: string, number: string) {
-  return `${window.location.origin}/order?outlet=${encodeURIComponent(code)}&table=${encodeURIComponent(number)}`;
+function tableUrl(code: string, number: string | null) {
+  // number null = QR umum (channel qr_counter): tanpa divisi, cukup nama + metode bayar.
+  return number === null
+    ? `${window.location.origin}/order?outlet=${encodeURIComponent(code)}&src=qr`
+    : `${window.location.origin}/order?outlet=${encodeURIComponent(code)}&table=${encodeURIComponent(number)}`;
 }
+
+const UMUM = { id: "umum", number: null };
 
 /** Lembar QR meja untuk dicetak (A5, satu meja per lembar). Hanya meja aktif yang diterima checkout QR. */
 export default function OutletQr({ outlet, tables }: Props) {
@@ -24,8 +29,9 @@ export default function OutletQr({ outlet, tables }: Props) {
   const origin = window.location.origin;
   const notPublic = !origin.startsWith("https://");
   // Pilih QR yang dicetak; yang tidak dipilih disembunyikan saat print.
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(tables.map((t) => t.id)));
-  const allPicked = picked.size === tables.length;
+  const sheets: { id: string; number: string | null }[] = [UMUM, ...tables];
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(sheets.map((t) => t.id)));
+  const allPicked = picked.size === sheets.length;
   const toggle = (id: string, on: boolean) =>
     setPicked((prev) => {
       const next = new Set(prev);
@@ -44,12 +50,12 @@ export default function OutletQr({ outlet, tables }: Props) {
         >
           <ArrowLeftIcon className="size-4" aria-hidden /> {outlet.name}
         </Link>
-        {tables.length > 0 ? (
+        {sheets.length > 0 ? (
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex min-h-10 items-center gap-2 text-sm">
               <Checkbox
                 checked={allPicked}
-                onCheckedChange={() => setPicked(allPicked ? new Set() : new Set(tables.map((t) => t.id)))}
+                onCheckedChange={() => setPicked(allPicked ? new Set() : new Set(sheets.map((t) => t.id)))}
               />
               Pilih semua
             </label>
@@ -62,8 +68,8 @@ export default function OutletQr({ outlet, tables }: Props) {
       <div className="print:hidden">
         <h1 className="text-2xl font-semibold tracking-tight">QR meja</h1>
         <p className="text-sm text-muted-foreground">
-          Tempel di meja. Pelanggan memindai, memilih menu, mengisi nama dan department, lalu pesanan diantar ke meja atau diambil di counter. Tes satu QR dengan
-          kamera HP sebelum mencetak semua.
+          QR divisi (nama meja = nama divisi): pelanggan mengisi nama dan nomor telepon. QR umum: cukup nama dan metode bayar. Semua pesanan diambil di counter.
+          Tes satu QR dengan kamera HP sebelum mencetak semua.
         </p>
         {notPublic ? (
           <p role="alert" className="mt-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm" data-testid="qr-origin-warning">
@@ -74,10 +80,10 @@ export default function OutletQr({ outlet, tables }: Props) {
       </div>
 
       {tables.length === 0 ? (
-        <EmptyState icon={TableIcon} title="Belum ada meja aktif" description="Tambahkan nomor meja di pengaturan outlet terlebih dahulu." />
-      ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 print:block">
-          {tables.map((table) => (
+        <EmptyState icon={TableIcon} title="Belum ada QR divisi" description="Tambahkan meja (nama divisi) di pengaturan outlet. QR umum di bawah tetap bisa dicetak." />
+      ) : null}
+      <ul className="grid gap-4 sm:grid-cols-2 print:block">
+          {sheets.map((table) => (
             <li
               key={table.id}
               data-url={tableUrl(outlet.code, table.number)}
@@ -86,17 +92,17 @@ export default function OutletQr({ outlet, tables }: Props) {
               <Checkbox
                 checked={picked.has(table.id)}
                 onCheckedChange={(checked) => toggle(table.id, checked === true)}
-                aria-label={`Cetak QR ${table.number}`}
+                aria-label={`Cetak QR ${table.number ?? "umum"}`}
                 className="absolute top-3 left-3 border-white bg-white print:hidden"
               />
-              {/* Stiker meja (keputusan owner 12 November 2026): pindai → pesan → diantar ke meja. */}
+              {/* Stiker QR (keputusan owner 1 Desember 2026): pindai → pesan → ambil di counter. */}
               <div className="flex w-full flex-col items-center gap-1 bg-black px-4 py-3 text-white [-webkit-print-color-adjust:exact] [print-color-adjust:exact]">
                 <Brand tone="light" className="text-xl" />
                 <p className="text-[11px] tracking-[0.2em] uppercase">{outlet.name}</p>
               </div>
-              <p className="text-sm font-semibold tracking-wide uppercase">Pesan dari meja</p>
-              <p className="-mt-2 text-5xl font-black print:text-7xl">{table.number}</p>
-              <QrCode value={tableUrl(outlet.code, table.number)} label={`QR pesan meja ${table.number}`} className="size-44 print:size-[7.5cm]" />
+              <p className="text-sm font-semibold tracking-wide uppercase">{table.number === null ? "Pesan di sini" : "Pesan divisi"}</p>
+              <p className="-mt-2 text-5xl font-black print:text-7xl">{table.number ?? "UMUM"}</p>
+              <QrCode value={tableUrl(outlet.code, table.number)} label={`QR pesan ${table.number ?? "umum"}`} className="size-44 print:size-[7.5cm]" />
               <ol className="grid w-full grid-cols-3 gap-2 px-4 text-[11px] leading-tight font-medium">
                 <li className="flex flex-col items-center gap-1">
                   <span className="flex size-6 items-center justify-center rounded-full border-2 border-black font-bold">1</span>Pindai QR
@@ -105,14 +111,13 @@ export default function OutletQr({ outlet, tables }: Props) {
                   <span className="flex size-6 items-center justify-center rounded-full border-2 border-black font-bold">2</span>Pilih menu & isi data
                 </li>
                 <li className="flex flex-col items-center gap-1">
-                  <span className="flex size-6 items-center justify-center rounded-full border-2 border-black font-bold">3</span>Kopi diantar ke meja
+                  <span className="flex size-6 items-center justify-center rounded-full border-2 border-black font-bold">3</span>Ambil di counter
                 </li>
               </ol>
-              <p className="px-4 text-xs">Bayar tunai saat diantar atau QRIS · bisa juga ambil sendiri di counter</p>
+              <p className="px-4 text-xs">Bayar tunai di kasir atau QRIS</p>
             </li>
           ))}
         </ul>
-      )}
     </div>
   );
 }

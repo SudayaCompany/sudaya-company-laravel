@@ -323,13 +323,20 @@ class PaymentFlowTest extends LiveTestCase
     public function test_pembayaran_order_kedaluwarsa_ditolak_dan_expiry_tercatat(): void
     {
         $this->freshSession();
+        // Lewat batas waktu tetapi scheduler belum jalan: konfirmasi kasir tetap melunasi (keputusan 1 Desember 2026).
+        $late = $this->order();
+        DB::table('orders')->where('id', $late['orderId'])->update(['expires_at' => DB::raw("now() - interval '1 minute'")]);
+        $this->assertFalse($this->pay($late['orderId'])['alreadyPaid']);
+        $this->assertSame(['queued', 'paid'], [$this->row($late['orderId'])->status, $this->row($late['orderId'])->payment_status]);
+
+        // Sudah dibatalkan scheduler: ditolak.
         $created = $this->order();
         DB::table('orders')->where('id', $created['orderId'])->update(['expires_at' => DB::raw("now() - interval '1 minute'")]);
+        DB::select('select public.expire_pending_orders(1, ?::uuid)', [$created['orderId']]);
         $before = $this->counter();
 
         $this->expectAccess('conflict', fn () => $this->pay($created['orderId']), '/^'.preg_quote(OrderWorkflow::EXPIRED_MESSAGE, '/').'$/');
         $row = $this->row($created['orderId']);
-        // Pembatalan otomatis ikut ter-commit walau pembayaran ditolak.
         $this->assertSame(['cancelled', 'expired', null], [$row->status, $row->payment_status, $row->queue_number]);
         $this->assertSame('expired', DB::table('payments')->where('order_id', $row->id)->value('status'));
         $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'order.expired', $row->id));
