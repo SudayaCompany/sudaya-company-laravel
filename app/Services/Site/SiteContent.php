@@ -30,7 +30,7 @@ final class SiteContent
             ['title' => 'Pelatihan Kopi', 'body' => 'Kelas seputar kopi untuk umum dan calon barista: mengenal biji kopi, teknik seduh, hingga dasar pelayanan di kedai. Jadwal terbaru ada di Info pelatihan.'],
             ['title' => 'Pemberdayaan Petani Kopi', 'body' => 'Pendampingan petani kopi agar panen dan pengolahan kopinya makin baik dan bernilai, sehingga kopi yang Anda nikmati ikut menyejahterakan petaninya.'],
         ],
-        'donationUrl' => 'https://sahabatberbagi.org',
+        'donationUrl' => 'https://sahabatberbagi.org/s/dukung-petani-wojv?ref=sudaya',
         'whatsapp' => null,
         // Akun resmi (permintaan owner 1 Desember 2026); admin tetap bisa mengubah di Konten situs.
         'instagram' => 'sudayacoffee',

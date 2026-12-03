@@ -82,7 +82,7 @@ class SiteContentTest extends TestCase
         $this->assertSame('Teks owner', $merged['about']);
         $this->assertArrayNotHasKey('tidakDikenal', $merged);
         $this->assertSame(SiteContent::DEFAULTS['programs'], $merged['programs']);
-        $this->assertSame('https://sahabatberbagi.org', $merged['donationUrl']);
+        $this->assertSame('https://sahabatberbagi.org/s/dukung-petani-wojv?ref=sudaya', $merged['donationUrl']);
         $this->assertSame([null, 'sudayacoffee', 'ZakatSukses', null], [$merged['whatsapp'], $merged['instagram'], $merged['youtube'], $merged['email']]);
     }
 }
