@@ -266,16 +266,27 @@ export default function StaffAttendance({ employee, settings, checkedInToday = f
           </Link>
         </section>
       ) : photo === null ? (
-        <Button
-          size="kiosk"
-          variant={mode === "in" ? "default" : "success"}
-          className="w-full"
-          disabled={blocked !== null}
-          onClick={takePhoto}
-        >
-          {mode === "in" ? <LogInIcon /> : <LogOutIcon />}
-          {mode === "in" ? "Absen masuk" : "Absen pulang"}
-        </Button>
+        <div className="flex flex-col gap-2">
+          <Button
+            size="kiosk"
+            variant={mode === "in" ? "default" : "success"}
+            className="w-full"
+            disabled={blocked !== null}
+            onClick={takePhoto}
+          >
+            {mode === "in" ? <LogInIcon /> : <LogOutIcon />}
+            {mode === "in" ? "Absen masuk" : "Absen pulang"}
+          </Button>
+          {mode === "in" ? (
+            // Absen pulang butuh sesi terbuka: lupa absen masuk → ajukan jam masuk (form langsung memilih "masuk"), setelah disetujui absen pulang di sini.
+            <>
+              <Link href="/staff/attendance/history?ajukan=1" className={buttonVariants({ variant: "outline", size: "lg" })} data-testid="checkout-without-checkin">
+                <LogOutIcon aria-hidden /> Absen pulang
+              </Link>
+              <p className="text-xs text-muted-foreground">Lupa absen masuk? Ajukan jam masuk dulu; setelah disetujui, absen pulang dari halaman ini.</p>
+            </>
+          ) : null}
+        </div>
       ) : (
         <section className="flex flex-col gap-4 rounded-2xl border bg-card p-4" aria-label="Periksa sebelum kirim">
           <div className="flex items-center gap-4">
