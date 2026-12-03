@@ -487,4 +487,42 @@ class AttendanceTest extends LiveTestCase
         $this->engine()->enrollFace($this->actor('baristaA'), $this->selfie(), true, $this->audit());
         $this->assertSame(1, DB::table('face_enrollments')->where('employee_id', $employee)->whereNull('revoked_at')->count());
     }
+
+    // Paling akhir: karyawan tambahan di sini tidak boleh ikut terhitung di test papan/akun sebelumnya.
+    public function test_ajukan_absen_masuk_saja_lalu_pulang_biasa(): void
+    {
+        $A = static::$fixture['A'];
+        $user = $this->ctx()->createUser($A, [['role' => 'cashier', 'outlet' => 'outlet']]);
+        $lone = $this->ctx()->load($user['id']);
+        $employee = DB::table('employees')->insertGetId([
+            'company_id' => $A['id'], 'brand_id' => $A['brandId'], 'outlet_id' => $A['outletId'],
+            'user_id' => $user['id'], 'employee_code' => 'QA-LUPA', 'full_name' => 'Lupa Masuk QA',
+        ]);
+        $this->ctx()->registerFace($employee);
+        $ask = fn (string $in, string $reason = 'langsung ke supplier') => $this->engine()->requestCorrection($lone, ['kind' => 'missing_check_in', 'checkIn' => $in, 'reason' => $reason], $this->audit());
+
+        $this->expectAccess('invalid', fn () => $ask($this->local('+1 hour')), '/masa depan/');
+        $this->expectAccess('invalid', fn () => $ask($this->local('-1 hour'), 'ab'), '/minimal 3/');
+
+        // Lupa absen masuk 2 jam lalu: tanpa jam pulang, disetujui → sesi terbuka bermetode koreksi.
+        $request = $ask($this->local('-2 hours'));
+        $this->assertNull(DB::table('attendance_corrections')->where('id', $request['correctionId'])->value('requested_check_out_at'));
+        $this->expectAccess('conflict', fn () => $ask($this->local('-2 hours')), '/masih menunggu/');
+        $inbox = collect($this->engine()->pendingCorrections($this->actor('managerA'), ['id' => $A['outletId'], 'timezone' => 'Asia/Jakarta']))->keyBy('id');
+        $this->assertSame(['missing_check_in', null], [$inbox[$request['approvalId']]['kind'], $inbox[$request['approvalId']]['checkOutAt']]);
+
+        $result = $this->engine()->decideCorrection($this->actor('managerA'), ['approvalId' => $request['approvalId'], 'approve' => true], $this->audit());
+        $session = DB::table('attendances')->where('id', $result['attendanceId'])->first();
+        $this->assertSame(['checked_in', 'manual_correction', null], [$session->status, $session->check_in_method, $session->check_out_at]);
+        $this->expectAccess('conflict', fn () => $ask($this->local('-1 hour')), '/belum absen pulang/');
+
+        // Pulang seperti biasa (GPS + selfie) menutup sesi itu.
+        $out = $this->engine()->checkOut($lone, $this->at(), $this->selfie(), $this->audit());
+        $this->assertSame($result['attendanceId'], $out['id']);
+        $this->assertEqualsWithDelta(120, $out['workingMinutes'], 1);
+
+        // Jam masuk sebelum sesi yang sudah tercatat → bertumpuk saat diputuskan.
+        $late = $ask($this->local('-3 hours'));
+        $this->expectAccess('conflict', fn () => $this->engine()->decideCorrection($this->actor('managerA'), ['approvalId' => $late['approvalId'], 'approve' => true], $this->audit()), '/bertumpuk/');
+    }
 }

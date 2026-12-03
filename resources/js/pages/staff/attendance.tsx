@@ -3,6 +3,7 @@ import {
   BriefcaseBusinessIcon,
   CameraIcon,
   CircleCheckIcon,
+  ClipboardPenIcon,
   ClockPlusIcon,
   HistoryIcon,
   Loader2Icon,
@@ -348,15 +349,19 @@ export default function StaffAttendance({ employee, settings, checkedInToday = f
         className="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-4 text-sm font-medium transition-colors hover:border-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <HistoryIcon className="size-5 text-brand-strong" aria-hidden />
-        <span className="flex-1">Riwayat & koreksi absen</span>
+        <span className="flex-1">Riwayat absen</span>
       </Link>
-      <Link
-        href="/staff/outside-duty"
-        className="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-4 text-sm font-medium transition-colors hover:border-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <BriefcaseBusinessIcon className="size-5 text-brand-strong" aria-hidden />
-        <span className="flex-1">Tugas luar outlet</span>
-      </Link>
+      {/* Pengajuan absen (lupa masuk/pulang) bersebelahan dengan tugas luar. */}
+      <div className="grid grid-cols-2 gap-3">
+        <Link href="/staff/attendance/history?ajukan=1" className="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-4 text-sm font-medium transition-colors hover:border-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none py-2">
+          <ClipboardPenIcon className="size-5 shrink-0 text-brand-strong" aria-hidden />
+          <span className="flex-1">Ajukan absen</span>
+        </Link>
+        <Link href="/staff/outside-duty" className="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-4 text-sm font-medium transition-colors hover:border-brand focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none py-2">
+          <BriefcaseBusinessIcon className="size-5 shrink-0 text-brand-strong" aria-hidden />
+          <span className="flex-1">Tugas luar</span>
+        </Link>
+      </div>
 
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
