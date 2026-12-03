@@ -8,12 +8,14 @@ use App\Services\Cash\CashSessions;
 use App\Services\Catalog\CatalogAdmin;
 use App\Services\Catalog\MenuImageStorage;
 use App\Services\Catalog\Storefront;
+use App\Services\Customers\Feedback;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\Qris;
 use App\Services\Outlets\OutletSettings;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\Unit\QrisTest;
 
@@ -126,6 +128,15 @@ class DeskOrderTest extends LiveTestCase
         return app(OrderWorkflow::class)->updateStatus($this->actor('cashierA'), ['orderId' => $orderId, 'from' => $from, 'to' => $to], $this->audit());
     }
 
+    public function test_qr_divisi_divisi_dari_qr_dan_telepon_wajib(): void
+    {
+        // Divisi dari nama QR meja, bukan dari isian pelanggan.
+        $order = $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash', 'department' => 'Lain', 'floor' => null, 'area' => null]);
+        $this->assertSame(['L3-12', 'takeaway'], [DB::table('orders')->where('id', $order['orderId'])->value('customer_department'), DB::table('orders')->where('id', $order['orderId'])->value('type')]);
+        $this->expectAccess('invalid', fn () => $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash', 'customerPhone' => null]), '/telepon wajib/');
+        $this->expectAccess('invalid', fn () => $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash', 'tableNumber' => 'TIDAKADA']), '/tidak terdaftar/');
+    }
+
     public function test_qris_outlet_tanpa_biaya_antar(): void
     {
         $settings = app(OutletSettings::class);
@@ -155,6 +166,57 @@ class DeskOrderTest extends LiveTestCase
         $menu = app(Storefront::class)->load(static::$fixture['code']);
         $this->assertTrue($menu['outlet']['qrisAvailable']);
         $this->assertArrayNotHasKey('deliveryFee', $menu['outlet']);
+    }
+
+    public function test_apiqris_qris_dinamis_dan_lunas_otomatis_lewat_webhook(): void
+    {
+        config(['services.apiqris' => ['key' => 'AQ_TEST_x', 'webhook_secret' => 'rahasia', 'base_url' => 'https://apiqris.test/v1']]);
+        DB::table('outlets')->where('id', static::$fixture['A']['outletId'])->whereNull('qris_image_path')->update(['qris_image_path' => 'qris/test.png']);
+        $order = $this->deskOrder(['type' => 'takeaway', 'tableNumber' => 'L3-12']);
+        $total = $order['total'];
+        Http::fake(['apiqris.test/*' => Http::response([
+            'id' => 'qr_T'.substr($order['orderId'], 0, 8), 'order_id' => "{$order['orderId']}-{$total}", 'amount' => $total, 'unique_code' => 123,
+            'total_amount' => $total + 123, 'status' => 'pending', 'qris_string' => 'QRIS-DINAMIS', 'expires_at' => now()->addMinutes(30)->toIso8601String(),
+        ], 201)]);
+
+        $engine = app(OrderEngine::class);
+        $view = $engine->guestOrder($order['orderId'], $order['accessToken']);
+        $this->assertSame(['QRIS-DINAMIS', $total + 123, true], [$view['qrisPayload'], $view['qrisAmount'], $view['qrisAuto']]);
+        $engine->guestOrder($order['orderId'], $order['accessToken']);
+        Http::assertSentCount(1); // tagihan disimpan di payments dan dipakai ulang
+        Http::assertSent(fn ($r) => $r['order_id'] === "{$order['orderId']}-{$total}" && $r['amount'] === $total && $r->hasHeader('Authorization', 'Bearer AQ_TEST_x'));
+
+        $send = function (array $event, ?string $secret = 'rahasia', ?int $t = null) {
+            $body = json_encode($event);
+            $t ??= time();
+            $sig = 't='.$t.',v1='.hash_hmac('sha256', "{$t}.{$body}", (string) $secret);
+
+            return $this->call('POST', '/webhooks/apiqris', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_APIQRIS_SIGNATURE' => $sig], $body)->getStatusCode();
+        };
+        $paid = ['event' => 'invoice.paid', 'id' => 'qr_X', 'order_id' => "{$order['orderId']}-{$total}", 'amount' => $total, 'unique_code' => 123, 'total_amount' => $total + 123, 'status' => 'paid'];
+        $status = fn () => DB::table('orders')->where('id', $order['orderId'])->value('payment_status');
+
+        $this->assertSame(401, $send($paid, 'salah'));
+        $this->assertSame(401, $send($paid, 'rahasia', time() - 301), 'tanda tangan kedaluwarsa');
+        $this->assertSame(204, $send([...$paid, 'amount' => $total - 1000]));
+        $this->assertSame('pending', $status(), 'nominal beda tidak melunasi');
+        $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'payment.provider_unsettled', $order['orderId']));
+
+        $this->assertSame(204, $send($paid));
+        $this->assertSame(204, $send($paid), 'webhook terkirim ulang: idempotent');
+        $this->assertSame('paid', $status());
+        $payment = DB::table('payments')->where('order_id', $order['orderId'])->where('status', 'paid')->get();
+        $this->assertSame([1, 'qris', 'apiqris', null], [$payment->count(), $payment[0]->method, $payment[0]->provider, $payment[0]->confirmed_by]);
+        $this->assertNotNull(DB::table('orders')->where('id', $order['orderId'])->value('order_number'));
+        $audit = DB::table('audit_logs')->where('entity_id', $order['orderId'])->where('action', 'payment.confirmed')->value('after');
+        $this->assertFalse(json_decode($audit, true)['manualConfirmation']);
+        $this->assertFalse($engine->guestOrder($order['orderId'], $order['accessToken'])['qrisAuto'], 'lunas: QR tidak ditampilkan lagi');
+
+        // Tanpa key: kembali ke QRIS statis, tanpa panggilan ke APIQris.
+        config(['services.apiqris.key' => null]);
+        $static = $this->deskOrder(['type' => 'takeaway']);
+        $this->assertFalse($engine->guestOrder($static['orderId'], $static['accessToken'])['qrisAuto']);
+        Http::assertSentCount(1);
     }
 
     public function test_antar_ke_meja_tunai_langsung_ke_barista_bayar_saat_diantar(): void
@@ -206,8 +268,32 @@ class DeskOrderTest extends LiveTestCase
         $this->assertEquals(['method' => 'cash', 'amount' => 40_000, 'tendered' => 50_000, 'change' => 10_000, 'payOnDelivery' => true], json_decode($audit, true));
         $this->assertTrue(app(OrderWorkflow::class)->confirmCash($this->actor('cashierA'), ['orderId' => $order['orderId'], 'tenderedAmount' => 50_000], $this->audit())['alreadyPaid']);
 
+        $engine = app(OrderEngine::class);
+        $this->expectAccess('conflict', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 5, null), '/setelah pesanan selesai/');
         $this->move($order['orderId'], 'ready', 'completed');
         $this->assertSame('completed', DB::table('orders')->where('id', $order['orderId'])->value('status'));
+
+        // Ulasan pelanggan: hanya pemegang token, bintang 1–5, sekali per pesanan.
+        $this->expectAccess('not_found', fn () => $engine->submitFeedback($order['orderId'], 'token-salah', 5, null));
+        $this->expectAccess('invalid', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 6, null), '/bintang 1 sampai 5/');
+        $this->expectAccess('invalid', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 4, str_repeat('a', 501)), '/500 karakter/');
+        $engine->submitFeedback($order['orderId'], $order['accessToken'], '4', '  Kopinya enak  ');
+        $this->assertSame(['rating' => 4, 'comment' => 'Kopinya enak'], $engine->guestOrder($order['orderId'], $order['accessToken'])['feedback']);
+        $this->expectAccess('conflict', fn () => $engine->submitFeedback($order['orderId'], $order['accessToken'], 1, 'ganti'), '/sudah dikirim/');
+        $feedback = app(Feedback::class);
+        $outlet = ['id' => static::$fixture['A']['outletId']];
+        $list = $feedback->list($this->actor('ownerA'), $outlet);
+        $this->assertSame([1, 4.0, 4, 'Kopinya enak', 'order'], [$list['count'], $list['average'], $list['recent'][0]['rating'], $list['recent'][0]['comment'], $list['recent'][0]['source']]);
+
+        // QR ulasan: tanpa pesanan, digabung dengan ulasan pesanan di halaman admin.
+        $code = DB::table('outlets')->where('id', $outlet['id'])->value('code');
+        $this->expectAccess('not_found', fn () => $feedback->submit('TIDAK-ADA', 5, null, null));
+        $this->expectAccess('invalid', fn () => $feedback->submit($code, 0, null, null), '/bintang 1 sampai 5/');
+        $this->expectAccess('invalid', fn () => $feedback->submit($code, 5, null, str_repeat('a', 81)), '/80 karakter/');
+        $feedback->submit(strtolower($code), '2', ' Antre lama ', ' Budi ');
+        $list = $feedback->list($this->actor('ownerA'), $outlet);
+        $this->assertSame([2, 3.0, [0, 1, 0, 1, 0]], [$list['count'], $list['average'], $list['stars']]);
+        $this->assertSame(['qr', 'Budi', 'Antre lama', null], [$list['recent'][0]['source'], $list['recent'][0]['name'], $list['recent'][0]['comment'], $list['recent'][0]['orderNumber']]);
     }
 
     public function test_batal_sebelum_dibayar_mengembalikan_stok_dan_stok_kurang_ditolak(): void
@@ -253,6 +339,9 @@ class DeskOrderTest extends LiveTestCase
         $this->assertNotNull($guest['qrisImageUrl']);
         $this->assertStringContainsString('5303360540550000', (string) $guest['qrisPayload'], 'QR pelanggan berisi nominal 50.000');
         $this->assertSame($guest['qrisPayload'], Qris::normalize($guest['qrisPayload']), 'CRC QR pelanggan sah');
+        $this->assertNull($guest['proofWhatsapp'], 'tanpa nomor WhatsApp di Konten situs: tombol bukti bayar tidak tampil');
+        DB::table('brands')->where('id', static::$fixture['A']['brandId'])->update(['site_content' => json_encode(['whatsapp' => '6281234567890'])]);
+        $this->assertSame('6281234567890', app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken'])['proofWhatsapp'], 'kirim bukti bayar ke WhatsApp Sudaya');
 
         // Barista kini boleh mengonfirmasi QRIS (cek dana di aplikasi QRIS outlet).
         $paid = app(OrderWorkflow::class)->confirmQris($this->actor('cashierA'), ['orderId' => $order['orderId']], $this->audit());
@@ -266,6 +355,7 @@ class DeskOrderTest extends LiveTestCase
         $paidGuest = app(OrderEngine::class)->guestOrder($order['orderId'], $order['accessToken']);
         $this->assertNull($paidGuest['qrisImageUrl'], 'QRIS hilang setelah lunas');
         $this->assertNull($paidGuest['qrisPayload']);
+        $this->assertNull($paidGuest['proofWhatsapp'], 'tombol bukti bayar hilang setelah lunas');
 
         // Ambil di counter + tunai: tetap bayar di kasir dulu (tidak masuk antrean sebelum lunas).
         $pickup = $this->deskOrder(['type' => 'takeaway', 'paymentMethod' => 'cash']);
@@ -280,7 +370,7 @@ class DeskOrderTest extends LiveTestCase
         // Pesanan masuk kasir menampilkan pesanan yang menunggu dibayar (alarm ikut berbunyi); barista tidak.
         $outlet = ['id' => static::$fixture['A']['outletId']];
         $awaiting = collect(app(OrderEngine::class)->awaitingPayment($this->actor('cashierA'), $outlet))->firstWhere('id', $pickup['orderId']);
-        $this->assertSame(['takeaway', 'Fundraising'], [$awaiting['type'] ?? null, $awaiting['customerDepartment'] ?? null]);
+        $this->assertSame(['takeaway', 'L3-12'], [$awaiting['type'] ?? null, $awaiting['customerDepartment'] ?? null]);
         $this->assertSame([], app(OrderEngine::class)->awaitingPayment($this->actor('baristaA'), $outlet));
         $cash = app(OrderWorkflow::class)->confirmCash($this->actor('cashierA'), ['orderId' => $pickup['orderId'], 'tenderedAmount' => 60_000], $this->audit());
         $this->assertNull(collect(app(OrderEngine::class)->awaitingPayment($this->actor('cashierA'), $outlet))->firstWhere('id', $pickup['orderId']), 'sudah dibayar: keluar dari daftar');

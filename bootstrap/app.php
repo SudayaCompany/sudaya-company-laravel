@@ -22,6 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
         $middleware->web(append: [HandleInertiaRequests::class]);
+        // Webhook APIQris dikirim server ke server; keasliannya dari tanda tangan HMAC.
+        $middleware->validateCsrfTokens(except: ['webhooks/apiqris']);
         // `next` hanya untuk halaman: alamat POST tidak bisa dibuka lagi setelah login.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->isMethodSafe()
             ? '/login?'.http_build_query(['next' => $request->getRequestUri()])

@@ -174,6 +174,7 @@ final class LiveContext
                 DB::table('inventory_transactions')->whereIn('company_id', $this->companyIds)->delete();
             });
             DB::table('approvals')->whereIn('company_id', $this->companyIds)->delete();
+            DB::table('outlet_feedback')->whereIn('company_id', $this->companyIds)->delete();
             DB::table('orders')->whereIn('company_id', $this->companyIds)->delete();
             DB::table('order_number_counters')
                 ->whereIn('outlet_id', DB::table('outlets')->whereIn('company_id', $this->companyIds)->select('id'))

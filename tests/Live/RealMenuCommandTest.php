@@ -43,7 +43,8 @@ class RealMenuCommandTest extends LiveTestCase
         $products = $this->products();
         $this->assertCount(22, $products);
         $this->assertSame(22, $products->where('is_active', true)->count(), 'semua aktif');
-        $this->assertSame(0, $products->where('base_price', '>', 0)->count(), 'harga menyusul');
+        $this->assertSame(array_column(RealMenuCommand::MENU, 'price'), $products->pluck('base_price')->map(fn ($p) => (int) $p)->all(), 'harga dari data');
+        $this->assertSame(12000, (int) $products->firstWhere('name', 'Americano')->base_price);
         $this->assertSame(array_column(RealMenuCommand::MENU, 'name'), $products->pluck('name')->all());
 
         $menu = app(Storefront::class)->load(static::$fixture['A']['outletCode']);
@@ -75,6 +76,9 @@ class RealMenuCommandTest extends LiveTestCase
         $this->assertCount(21, $after, 'menu yang dihapus admin tidak dimunculkan lagi');
         $this->assertSame(24000, (int) $after->firstWhere('name', 'Cappuccino')->base_price, 'harga dari admin tidak ditimpa');
         $this->assertNotNull($after->firstWhere('name', 'Maren'), 'nama diselaraskan lagi');
+        // --reprice: harga disamakan lagi dengan data (keputusan owner), termasuk yang diisi admin.
+        $this->artisan('sudaya:menu-asli', ['--company' => $code, '--sync' => true, '--reprice' => true])->assertSuccessful();
+        $this->assertSame(15000, (int) $this->products()->firstWhere('name', 'Cappuccino')->base_price, '--reprice menimpa harga admin');
         $this->assertSame(1, DB::table('modifier_groups')->where('brand_id', static::$fixture['A']['brandId'])->where('name', 'Americano Series')->count(), 'grup tidak dobel');
     }
 }

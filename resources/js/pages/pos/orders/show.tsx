@@ -33,6 +33,7 @@ const HISTORY_LABELS: Record<string, string> = {
   "order.cancelled": "Dibatalkan",
   "payment.refunded": "Uang dikembalikan (refund tunai)",
   "order.expired": "Kedaluwarsa (tidak dibayar tepat waktu)",
+  "payment.corrected": "Pembayaran dikoreksi menjadi lunas",
   "inventory.sale_posted": "Stok produk jadi dipotong",
   "order.custom_request_priced": "Harga permintaan di luar menu diisi",
 };

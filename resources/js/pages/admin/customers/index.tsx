@@ -113,6 +113,7 @@ export default function CustomersPage({ outlets, outlet, q, summary, customers }
         </ul>
       )}
       <p className="text-xs text-muted-foreground">Dihitung ulang otomatis; pesanan yang dibatalkan atau direfund tidak dihitung.</p>
+
     </AdminLayout>
   );
 }

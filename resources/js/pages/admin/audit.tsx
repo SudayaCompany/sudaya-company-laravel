@@ -69,6 +69,7 @@ const ACTION_LABELS: Record<string, string> = {
   "order.cancel_requested": "Pembatalan diajukan",
   "order.cancelled": "Pesanan dibatalkan",
   "order.expired": "Pesanan kedaluwarsa",
+  "payment.corrected": "Pembayaran dikoreksi menjadi lunas",
   "approval.approved": "Pengajuan disetujui",
   "approval.rejected": "Pengajuan ditolak",
   "payment.refunded": "Refund tunai dicatat",

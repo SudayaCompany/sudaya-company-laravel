@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\ExpenseController;
+use App\Http\Controllers\Admin\FeedbackController as AdminFeedbackController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\ModifierController;
 use App\Http\Controllers\Admin\OutletController;
@@ -22,12 +23,14 @@ use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SiteContentController;
 use App\Http\Controllers\Admin\StockOpnameController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\ApiqrisWebhookController;
 use App\Http\Controllers\AppLinksController;
 use App\Http\Controllers\Auth\ConfirmController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\SetPasswordController;
 use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\KdsController;
 use App\Http\Controllers\OrderController;
@@ -60,7 +63,13 @@ Route::post('/order/quote', [OrderController::class, 'quote']);
 Route::post('/order/checkout', CheckoutController::class);
 Route::get('/order/status/{order}', OrderStatusController::class);
 Route::get('/order/status/{order}/invoice', [OrderStatusController::class, 'invoice']);
+Route::post('/order/status/{order}/feedback', [OrderStatusController::class, 'feedback']);
 Route::get('/kiosk', [OrderController::class, 'kiosk']);
+// QR ulasan outlet: ulasan tanpa pesanan.
+Route::get('/feedback', [FeedbackController::class, 'show']);
+Route::post('/feedback', [FeedbackController::class, 'store']);
+// Kabar lunas QRIS dari APIQris (tanda tangan HMAC diperiksa di controller, tanpa CSRF).
+Route::post('/webhooks/apiqris', ApiqrisWebhookController::class);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store']);
@@ -118,6 +127,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::get('/orders', [AdminOrderController::class, 'index']);
             Route::get('/orders/{order}', [AdminOrderController::class, 'show']);
             Route::get('/orders/{order}/receipt', [AdminOrderController::class, 'receipt']);
+            Route::post('/orders/{order}/correct-payment', [OrderActionController::class, 'correctPayment']);
             Route::get('/approvals', [ApprovalController::class, 'index']);
             // Satu pintu keputusan: pembatalan pesanan lunas atau koreksi absen.
             Route::post('/approvals/{approval}/decide', [ApprovalController::class, 'decide']);
@@ -127,6 +137,9 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::get('/reports/export', [ReportController::class, 'export']);
             // Data pelanggan & poin (hanya-baca, customer.view).
             Route::get('/customers', [CustomerController::class, 'index']);
+            // Ulasan pelanggan + QR ulasan (customer.view).
+            Route::get('/feedback', [AdminFeedbackController::class, 'index']);
+            Route::get('/feedback/qr', [AdminFeedbackController::class, 'qr']);
 
             // Karyawan & absensi (M7-lite).
             Route::get('/attendance', [AttendanceController::class, 'index']);

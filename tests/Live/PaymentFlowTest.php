@@ -323,19 +323,58 @@ class PaymentFlowTest extends LiveTestCase
     public function test_pembayaran_order_kedaluwarsa_ditolak_dan_expiry_tercatat(): void
     {
         $this->freshSession();
+        // Lewat batas waktu tetapi scheduler belum jalan: konfirmasi kasir tetap melunasi (keputusan 1 Desember 2026).
+        $late = $this->order();
+        DB::table('orders')->where('id', $late['orderId'])->update(['expires_at' => DB::raw("now() - interval '1 minute'")]);
+        $this->assertFalse($this->pay($late['orderId'])['alreadyPaid']);
+        $this->assertSame(['queued', 'paid'], [$this->row($late['orderId'])->status, $this->row($late['orderId'])->payment_status]);
+
+        // Sudah dibatalkan scheduler: ditolak.
         $created = $this->order();
         DB::table('orders')->where('id', $created['orderId'])->update(['expires_at' => DB::raw("now() - interval '1 minute'")]);
+        DB::select('select public.expire_pending_orders(1, ?::uuid)', [$created['orderId']]);
         $before = $this->counter();
 
         $this->expectAccess('conflict', fn () => $this->pay($created['orderId']), '/^'.preg_quote(OrderWorkflow::EXPIRED_MESSAGE, '/').'$/');
         $row = $this->row($created['orderId']);
-        // Pembatalan otomatis ikut ter-commit walau pembayaran ditolak.
         $this->assertSame(['cancelled', 'expired', null], [$row->status, $row->payment_status, $row->queue_number]);
         $this->assertSame('expired', DB::table('payments')->where('order_id', $row->id)->value('status'));
         $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'order.expired', $row->id));
         $this->assertSame($before, $this->counter());
         // Retry berikutnya tetap ditolak dengan pesan yang sama.
         $this->expectAccess('conflict', fn () => $this->pay($created['orderId']), '/sudah habis/');
+
+        // Uang ternyata sudah masuk: Manager mengoreksi jadi lunas + selesai; kasir tidak boleh.
+        $fix = fn (string $who) => $this->flow()->correctPayment($this->actor($who), ['orderId' => $created['orderId'], 'method' => 'qris', 'reason' => 'dana QRIS sudah masuk'], $this->audit());
+        $this->expectAccess('forbidden', fn () => $fix('cashierA'));
+        $this->assertSame(['status' => 'completed'], $fix('managerA'));
+        $row = $this->row($created['orderId']);
+        $this->assertSame(['completed', 'paid', null], [$row->status, $row->payment_status, $row->cancel_reason]);
+        $this->assertNotNull($row->business_date);
+        $this->assertSame(1, DB::table('payments')->where('order_id', $row->id)->where('status', 'paid')->where('method', 'qris')->count());
+        $this->assertSame(1, $this->ctx()->countAudit(static::$fixture['A']['id'], 'payment.corrected', $row->id));
+        $this->expectAccess('conflict', fn () => $fix('managerA'), '/sudah lunas/');
+    }
+
+    public function test_pesanan_manual_tanggal_mundur_ikut_tanggal_itu(): void
+    {
+        $this->freshSession();
+        $tz = 'Asia/Jakarta';
+        $twoDaysAgo = now($tz)->subDays(2)->toDateString();
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->subDays(8)->toDateString()]), '/7 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->addDay()->toDateString()]), '/7 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => '2026-02-30']), '/7 hari/');
+
+        $created = $this->order(overrides: ['orderDate' => $twoDaysAgo]);
+        $paid = $this->pay($created['orderId']);
+        $row = DB::selectOne('select business_date::text as bd, (created_at at time zone ?)::date::text as cd, (paid_at at time zone ?)::date::text as pd, order_number from orders where id = ?', [$tz, $tz, $created['orderId']]);
+        $this->assertSame([$twoDaysAgo, $twoDaysAgo, $twoDaysAgo, $paid['orderNumber']], [$row->bd, $row->cd, $row->pd, $row->order_number]);
+        $this->assertSame((int) substr($paid['orderNumber'], -3), (int) DB::table('order_number_counters')->where('outlet_id', $this->outletId())->where('business_date', $twoDaysAgo)->value('last_number'));
+        $this->assertSame($twoDaysAgo, json_decode(DB::table('audit_logs')->where('entity_id', $created['orderId'])->where('action', 'order.created')->value('after'), true)['orderDate']);
+
+        // Tanggal hari ini = pesanan biasa.
+        $today = $this->order(overrides: ['orderDate' => now($tz)->toDateString()]);
+        $this->assertNull($this->row($today['orderId'])->business_date);
     }
 
     // --- Stok produk jadi (keputusan owner 9 November 2026) ---------------------------------

@@ -43,6 +43,13 @@ return [
         'subject' => env('VAPID_SUBJECT'),
     ],
 
+    // QRIS dinamis + lunas otomatis (APIQris). Key kosong = QRIS statis + konfirmasi kasir.
+    'apiqris' => [
+        'key' => env('APIQRIS_KEY'),
+        'webhook_secret' => env('APIQRIS_WEBHOOK_SECRET'),
+        'base_url' => env('APIQRIS_BASE_URL', 'https://app.apiqris.com/v1'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

@@ -260,13 +260,13 @@ final class AttendanceEngine
 
     // --- Koreksi absen ------------------------------------------------------------------
 
-    /** Staf mengajukan koreksi (lupa absen / lupa pulang); berlaku setelah disetujui. */
+    /** Staf mengajukan koreksi (lupa absen masuk, pulang, atau keduanya; tambahan jam); berlaku setelah disetujui. */
     public function requestCorrection(User $actor, array $raw, AuditContext $context): array
     {
         $input = AttendanceInput::correction($raw);
         $employee = $this->requireSelf($actor, 'attendance.checkin');
         $tz = $employee->timezone;
-        $checkOut = $this->localTime($input['checkOut'], $tz);
+        $checkOut = $input['checkOut'] === null ? null : $this->localTime($input['checkOut'], $tz);
         $checkIn = null;
         $attendanceId = null;
 
@@ -302,6 +302,15 @@ final class AttendanceEngine
             }
             $businessDate = $session->business_date;
             $attendanceId = $session->id;
+        } elseif ($input['kind'] === 'missing_check_in') {
+            $checkIn = $this->localTime($input['checkIn'], $tz);
+            if ($checkIn['future']) {
+                throw new AccessException('invalid', 'Jam masuk tidak boleh di masa depan.');
+            }
+            if ($this->open($employee->id) !== null) {
+                throw new AccessException('conflict', 'Masih ada sesi yang belum absen pulang. Ajukan jam pulang untuk sesi itu dulu.');
+            }
+            $businessDate = $checkIn['date'];
         } else {
             $checkIn = $this->localTime($input['checkIn'], $tz);
             if ($checkIn['future'] || $checkOut['future']) {
@@ -325,7 +334,7 @@ final class AttendanceEngine
                 ->when(
                     $attendanceId !== null,
                     fn ($q) => $q->where('attendance_corrections.attendance_id', $attendanceId),
-                    fn ($q) => $q->where('attendance_corrections.kind', 'missing_attendance')->where('attendance_corrections.business_date', $businessDate),
+                    fn ($q) => $q->whereIn('attendance_corrections.kind', ['missing_attendance', 'missing_check_in'])->where('attendance_corrections.business_date', $businessDate),
                 )
                 ->exists();
             if ($pending) {
@@ -340,7 +349,7 @@ final class AttendanceEngine
                 'business_date' => $businessDate,
                 'attendance_id' => $attendanceId,
                 'requested_check_in_at' => $checkIn['at'] ?? null,
-                'requested_check_out_at' => $checkOut['at'],
+                'requested_check_out_at' => $checkOut['at'] ?? null,
                 'reason' => $input['reason'],
                 'created_by' => $actor->id,
             ]);
@@ -359,7 +368,7 @@ final class AttendanceEngine
                 'action' => 'attendance.correction_requested',
                 'entity_type' => 'attendance_correction',
                 'entity_id' => $correctionId,
-                'after' => ['kind' => $input['kind'], 'businessDate' => $businessDate, 'checkInAt' => $checkIn['at'] ?? null, 'checkOutAt' => $checkOut['at'], 'attendanceId' => $attendanceId, 'approvalId' => $approvalId],
+                'after' => ['kind' => $input['kind'], 'businessDate' => $businessDate, 'checkInAt' => $checkIn['at'] ?? null, 'checkOutAt' => $checkOut['at'] ?? null, 'attendanceId' => $attendanceId, 'approvalId' => $approvalId],
                 'reason' => $input['reason'],
             ], $context);
 
@@ -480,6 +489,26 @@ final class AttendanceEngine
                     [$correction->requested_check_out_at, $correction->requested_check_out_at, $correction->attendance_id, $correction->requested_check_out_at],
                 ) ?? throw new AccessException('conflict', 'Jam pulang sesi ini sudah berubah. Ajukan ulang bila perlu.');
                 $attendanceId = $row->id;
+            } elseif ($correction->kind === 'missing_check_in') {
+                // Sesi terbuka sejak jam masuk: tidak boleh ada sesi yang masih terbuka atau berakhir setelahnya.
+                $overlap = DB::table('attendances')
+                    ->where('employee_id', $correction->employee_id)
+                    ->whereRaw("coalesce(check_out_at, 'infinity'::timestamptz) > ?::timestamptz", [$correction->requested_check_in_at])
+                    ->exists();
+                if ($overlap) {
+                    throw new AccessException('conflict', 'Waktu koreksi bertumpuk dengan absen lain.');
+                }
+                $row = DB::selectOne(
+                    "insert into attendances (company_id, brand_id, outlet_id, employee_id, business_date, status, policy_version, check_in_at, check_in_method)
+                     values (?, ?, ?, ?, ?, 'checked_in', ?, ?::timestamptz, 'manual_correction')
+                     returning id",
+                    [
+                        $correction->company_id, $correction->brand_id, $correction->outlet_id, $correction->employee_id, $correction->business_date,
+                        self::POLICY_VERSION, $correction->requested_check_in_at,
+                    ],
+                );
+                $attendanceId = $row->id;
+                DB::table('attendance_corrections')->where('id', $correction->id)->update(['attendance_id' => $attendanceId, 'updated_at' => DB::raw('now()')]);
             } else {
                 // Tidak boleh bertumpuk dengan sesi lain milik karyawan (sesi terbuka = sampai tak hingga).
                 $overlap = DB::table('attendances')

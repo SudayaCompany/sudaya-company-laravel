@@ -51,7 +51,7 @@ apt-get update -q
 
 step "Nginx, PHP ${PHP_VERSION}, PostgreSQL 17, Node.js, certbot"
 php_pkgs=()
-for ext in fpm cli pgsql intl curl mbstring xml zip bcmath readline; do
+for ext in fpm cli pgsql intl curl mbstring xml zip bcmath readline gd; do
   apt-cache show "php${PHP_VERSION}-${ext}" >/dev/null 2>&1 || die "paket php${PHP_VERSION}-${ext} tidak tersedia (cek PHP_VERSION)"
   php_pkgs+=("php${PHP_VERSION}-${ext}")
 done

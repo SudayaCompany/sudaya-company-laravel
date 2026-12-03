@@ -25,7 +25,7 @@ type Approval = {
 
 type Correction = {
   id: string;
-  kind: "missing_attendance" | "missing_check_out" | "extra_hours";
+  kind: "missing_attendance" | "missing_check_in" | "missing_check_out" | "extra_hours";
   employeeName: string;
   employeeCode: string;
   businessDate: string;
@@ -289,7 +289,7 @@ export default function ApprovalsPage({ outlet, outlets, approvals, corrections,
                         {c.employeeName} <span className="text-sm font-normal text-muted-foreground">· {c.employeeCode}</span>
                       </p>
                       <p className="text-sm">
-                        {c.kind === "missing_attendance" ? "Lupa absen" : c.kind === "extra_hours" ? "Tambahan jam kerja" : "Lupa absen pulang"} · {day.format(new Date(`${c.businessDate}T00:00:00Z`))} · masuk{" "}
+                        {c.kind === "missing_attendance" ? "Lupa absen masuk & pulang" : c.kind === "missing_check_in" ? "Lupa absen masuk" : c.kind === "extra_hours" ? "Tambahan jam kerja" : "Lupa absen pulang"} · {day.format(new Date(`${c.businessDate}T00:00:00Z`))} · masuk{" "}
                         {c.checkInAt ? time.format(new Date(c.checkInAt)) : "—"}, pulang {c.checkOutAt ? time.format(new Date(c.checkOutAt)) : "—"}
                       </p>
                       <p className="text-sm">Alasan: “{c.reason}”</p>

@@ -36,8 +36,8 @@ final class OrderWorkflow
      * yang sudah lunas tidak mendapat nomor antrean kedua.
      *
      * Race dengan kedaluwarsa: baris order dikunci di sini, dan fungsi expiry memakai
-     * SKIP LOCKED, jadi hanya salah satu yang menang. Order yang sudah lewat
-     * expires_at (waktu DB) ditolak dan langsung dikedaluwarsakan.
+     * SKIP LOCKED, jadi hanya salah satu yang menang. Order yang lewat expires_at tetapi
+     * belum dibatalkan scheduler tetap dilunasi; yang sudah dibatalkan ditolak.
      *
      * @return array{orderNumber: ?string, change: ?int, alreadyPaid: bool}
      */
@@ -70,12 +70,97 @@ final class OrderWorkflow
         return $this->settle($actor, $order, 'qris', null, $context);
     }
 
-    /** Pelunasan bersama tunai/QRIS: kunci order, nomor antrean, potong stok, audit. */
-    private function settle(User $actor, object $order, string $method, ?int $tendered, AuditContext $context): array
+    /**
+     * Lunas otomatis dari webhook APIQris (invoice.paid, tanda tangan sudah diverifikasi): tanpa staf
+     * (actor null). Nominal harus sama dengan total pesanan saat ini. Webhook bisa terkirim ulang:
+     * settle() idempotent. Dana masuk tetapi tidak bisa dilunasi (kedaluwarsa, total berubah) dicatat
+     * di log aktivitas agar kasir menindaklanjuti.
+     *
+     * @return array{orderNumber: ?string, change: ?int, alreadyPaid: bool}
+     */
+    public function confirmQrisFromProvider(mixed $orderId, mixed $amount, mixed $reference, mixed $paidTotal, AuditContext $context): array
     {
-        $result = DB::transaction(function () use ($actor, $order, $method, $tendered, $context) {
-            // Kunci baris order: pembayaran bersamaan untuk order yang sama antre di sini.
-            $locked = DB::selectOne('select *, (expires_at is not null and expires_at <= now()) as is_expired from orders where id = ? for update', [$order->id]);
+        $order = CatalogInput::isUuid($orderId) ? DB::table('orders')->where('id', strtolower($orderId))->first() : null;
+        if ($order === null) {
+            throw AccessException::notFound();
+        }
+        try {
+            if (! is_int($amount) || $amount !== (int) $order->total) {
+                throw new AccessException('conflict', 'Nominal pembayaran tidak sama dengan total pesanan.');
+            }
+
+            return $this->settle(null, $order, 'qris', null, $context);
+        } catch (AccessException $error) {
+            $this->audit->record([...$this->auditBase($order, null), 'action' => 'payment.provider_unsettled', 'after' => [
+                'provider' => 'apiqris', 'reference' => is_string($reference) ? substr($reference, 0, 64) : null,
+                'amount' => is_int($amount) ? $amount : null, 'paidTotal' => is_int($paidTotal) ? $paidTotal : null,
+            ], 'reason' => $error->getMessage()], $context);
+            throw $error;
+        }
+    }
+
+    /**
+     * Koreksi oleh atasan (Owner/Manager, approval.approve): pesanan yang tercatat belum dibayar
+     * atau kedaluwarsa padahal uangnya sudah diterima dan pesanan sudah diserahkan. Pembayaran
+     * dicatat lunas, pesanan ditandai selesai (atau tetap di antrean bila masih dibuat), stok
+     * dipotong (idempotent), dan tanggal operasional = tanggal pesanan dibuat agar masuk laporan
+     * hari itu. Tanpa sesi kas: uangnya sudah lewat, bukan transaksi laci saat ini.
+     *
+     * @return array{status: string}
+     */
+    public function correctPayment(User $actor, array $raw, AuditContext $context): array
+    {
+        $orderId = CatalogInput::uuid($raw['orderId'] ?? null);
+        $method = $raw['method'] ?? null;
+        if (! in_array($method, ['cash', 'qris'], true)) {
+            throw new AccessException('invalid', 'Pilih metode pembayaran.');
+        }
+        $reason = Money::reason($raw['reason'] ?? null, 300, 'Alasan wajib diisi.', 'Alasan minimal 3 karakter.');
+        $order = $this->loadForStaff($actor, $orderId);
+        $this->assertAt($actor, 'approval.approve', $order->outlet_id);
+
+        return DB::transaction(function () use ($actor, $order, $method, $reason, $context) {
+            $locked = DB::selectOne('select * from orders where id = ? for update', [$order->id]);
+            if (! in_array($locked->payment_status, ['pending', 'expired'], true) || $locked->status === 'refunded') {
+                throw new AccessException('conflict', 'Pesanan ini sudah lunas atau sudah direfund.');
+            }
+            if ($locked->custom_request_status === 'pending') {
+                throw new AccessException('conflict', self::REQUEST_PRICE_MESSAGE);
+            }
+            $total = (int) $locked->total;
+            $sales = InventoryLedger::postSale($locked->id, $locked->outlet_id, $actor->id);
+            $paidAt = DB::selectOne('select clock_timestamp() as t')->t;
+            $this->recordPayment($locked, $actor, $method, $total, null, $method === 'cash' ? $total : null, $method === 'cash' ? 0 : null, $paidAt);
+
+            $status = in_array($locked->status, OrderFlow::ACTIVE_QUEUE, true) ? $locked->status : 'completed';
+            DB::update(
+                "update orders set status = ?::order_status, payment_status = 'paid', paid_at = ?,
+                    completed_at = case when ? = 'completed' then coalesce(completed_at, clock_timestamp()) else completed_at end,
+                    business_date = coalesce(business_date, (created_at at time zone (select timezone from outlets where id = orders.outlet_id))::date),
+                    cancelled_at = null, cancel_reason = null, updated_at = now()
+                 where id = ?",
+                [$status, $paidAt, $status, $locked->id],
+            );
+
+            $base = $this->auditBase($locked, $actor);
+            $this->audit->record([...$base, 'action' => 'payment.corrected',
+                'before' => ['status' => $locked->status, 'paymentStatus' => $locked->payment_status],
+                'after' => ['status' => $status, 'paymentStatus' => 'paid', 'method' => $method, 'amount' => $total], 'reason' => $reason], $context);
+            if ($sales !== []) {
+                $this->audit->record([...$base, 'action' => 'inventory.sale_posted', 'after' => ['orderNumber' => $locked->order_number, 'items' => self::stockLines($sales)]], $context);
+            }
+            OrderEngine::notify(self::topics($locked));
+
+            return ['status' => $status];
+        });
+    }
+
+    /** Pelunasan bersama tunai/QRIS: kunci order, nomor antrean, potong stok, audit. actor null = otomatis (APIQris). */
+    private function settle(?User $actor, object $order, string $method, ?int $tendered, AuditContext $context): array
+    {
+        return DB::transaction(function () use ($actor, $order, $method, $tendered, $context) {
+            // Kunci baris order: pembayaran bersamaan untuk order yang sama antre di sini (scheduler expiry SKIP LOCKED).
+            $locked = DB::selectOne('select * from orders where id = ? for update', [$order->id]);
             if ($locked->payment_status === 'paid') {
                 return ['orderNumber' => $locked->order_number, 'change' => null, 'alreadyPaid' => true];
             }
@@ -86,12 +171,8 @@ final class OrderWorkflow
             if ($locked->pay_on_delivery) {
                 return $this->settleOnDelivery($actor, $locked, $method, $tendered, $context);
             }
-            if ($locked->status === 'pending_payment' && $locked->is_expired) {
-                // Commit pembatalan otomatis (fungsi yang sama dengan pg_cron), lalu tolak.
-                DB::select('select public.expire_pending_orders(1, ?::uuid)', [$locked->id]);
-
-                return 'expired';
-            }
+            // Lewat expires_at tetapi belum dibatalkan scheduler: uang sudah diterima (kasir mengecek /
+            // webhook lunas), jadi tetap dilunasi, bukan dibatalkan (keputusan owner 1 Desember 2026).
             if ($locked->status !== 'pending_payment') {
                 throw new AccessException('conflict', $locked->payment_status === 'expired' ? self::EXPIRED_MESSAGE : 'Pesanan ini tidak sedang menunggu pembayaran.');
             }
@@ -101,12 +182,15 @@ final class OrderWorkflow
             // Potong stok produk jadi lebih dulu (keputusan owner 9 November 2026, PRD §21–22):
             // stok kurang → seluruh pembayaran dibatalkan (rollback), uang tidak dianggap diterima.
             // Bahan resep/BOM ikut dipotong tanpa pernah menolak pembayaran (kekurangan dicatat).
-            $sales = InventoryLedger::postSale($locked->id, $locked->outlet_id, $actor->id);
+            $sales = InventoryLedger::postSale($locked->id, $locked->outlet_id, $actor?->id);
 
-            $queue = self::nextQueueNumber($locked->outlet_id);
+            // business_date sudah terisi sebelum lunas = pesanan manual bertanggal mundur (OrderEngine::backdate):
+            // nomor antrean dan waktu bayar ikut tanggal itu agar struk dan laporan sesuai.
+            $backdated = $locked->business_date !== null;
+            $queue = self::nextQueueNumber($locked->outlet_id, $backdated ? (string) $locked->business_date : null);
             $change = $method === 'cash' ? $tendered - $total : null;
             // Diambil SETELAH lock counter: urutan paid_at sama dengan urutan nomor antrean.
-            $paidAt = DB::selectOne('select clock_timestamp() as t')->t;
+            $paidAt = $backdated ? $locked->created_at : DB::selectOne('select clock_timestamp() as t')->t;
             $this->recordPayment($locked, $actor, $method, $total, $cashSession, $tendered, $change, $paidAt);
 
             DB::table('orders')->where('id', $locked->id)->update([
@@ -122,7 +206,7 @@ final class OrderWorkflow
             $base = $this->auditBase($locked, $actor);
             $this->audit->record([...$base, 'action' => 'payment.confirmed', 'after' => $method === 'cash'
                 ? ['method' => 'cash', 'amount' => $total, 'tendered' => $tendered, 'change' => $change]
-                : ['method' => $method, 'amount' => $total, 'manualConfirmation' => true]], $context);
+                : ['method' => $method, 'amount' => $total, 'manualConfirmation' => $actor !== null]], $context);
             $this->audit->record([...$base, 'action' => 'order.queued', 'before' => ['status' => $locked->status], 'after' => ['status' => 'queued', 'orderNumber' => $queue['orderNumber'], 'businessDate' => $queue['businessDate']]], $context);
             if ($sales !== []) {
                 $this->audit->record([...$base, 'action' => 'inventory.sale_posted', 'after' => ['orderNumber' => $queue['orderNumber'], 'items' => self::stockLines($sales)]], $context);
@@ -131,12 +215,6 @@ final class OrderWorkflow
 
             return ['orderNumber' => $queue['orderNumber'], 'change' => $change, 'alreadyPaid' => false];
         });
-
-        if ($result === 'expired') {
-            throw new AccessException('conflict', self::EXPIRED_MESSAGE);
-        }
-
-        return $result;
     }
 
     /**
@@ -146,7 +224,7 @@ final class OrderWorkflow
      *
      * @return array{orderNumber: ?string, change: ?int, alreadyPaid: bool}
      */
-    private function settleOnDelivery(User $actor, object $locked, string $method, ?int $tendered, AuditContext $context): array
+    private function settleOnDelivery(?User $actor, object $locked, string $method, ?int $tendered, AuditContext $context): array
     {
         if ($locked->payment_status !== 'pending' || ! in_array($locked->status, OrderFlow::ACTIVE_QUEUE, true)) {
             throw new AccessException('conflict', 'Pesanan ini tidak sedang menunggu pembayaran.');
@@ -163,7 +241,7 @@ final class OrderWorkflow
         ]);
         $this->audit->record([...$this->auditBase($locked, $actor), 'action' => 'payment.confirmed', 'after' => $method === 'cash'
             ? ['method' => 'cash', 'amount' => $total, 'tendered' => $tendered, 'change' => $change, 'payOnDelivery' => true]
-            : ['method' => $method, 'amount' => $total, 'manualConfirmation' => true, 'payOnDelivery' => true]], $context);
+            : ['method' => $method, 'amount' => $total, 'manualConfirmation' => $actor !== null, 'payOnDelivery' => true]], $context);
         OrderEngine::notify(self::topics($locked));
 
         return ['orderNumber' => $locked->order_number, 'change' => $change, 'alreadyPaid' => false];
@@ -245,7 +323,7 @@ final class OrderWorkflow
         return CashSessions::lockOpen($outletId, 'share');
     }
 
-    private function recordPayment(object $locked, User $actor, string $method, int $total, ?object $cashSession, ?int $tendered, ?int $change, mixed $paidAt): void
+    private function recordPayment(object $locked, ?User $actor, string $method, int $total, ?object $cashSession, ?int $tendered, ?int $change, mixed $paidAt): void
     {
         $updated = DB::table('payments')
             ->where('order_id', $locked->id)
@@ -257,7 +335,7 @@ final class OrderWorkflow
                 'tendered_amount' => $method === 'cash' ? $tendered : null,
                 'change_amount' => $change,
                 'paid_at' => $paidAt,
-                'confirmed_by' => $actor->id,
+                'confirmed_by' => $actor?->id,
                 'updated_at' => DB::raw('now()'),
             ]);
         if ($updated === 0) {
@@ -273,8 +351,8 @@ final class OrderWorkflow
                 'tendered_amount' => $method === 'cash' ? $tendered : null,
                 'change_amount' => $change,
                 'paid_at' => $paidAt,
-                'confirmed_by' => $actor->id,
-                'created_by' => $actor->id,
+                'confirmed_by' => $actor?->id,
+                'created_by' => $actor?->id,
             ]);
         }
     }
@@ -286,15 +364,15 @@ final class OrderWorkflow
      *
      * @return array{businessDate: string, queueNumber: int, orderNumber: string}
      */
-    public static function nextQueueNumber(string $outletId): array
+    public static function nextQueueNumber(string $outletId, ?string $businessDate = null): array
     {
         $outlet = DB::table('outlets')->where('id', $outletId)->first(['id', 'timezone', 'order_number_prefix']);
         $counter = DB::selectOne(
             'insert into order_number_counters (outlet_id, business_date, last_number)
-             values (?, (clock_timestamp() at time zone ?)::date, 1)
+             values (?, coalesce(?::date, (clock_timestamp() at time zone ?)::date), 1)
              on conflict (outlet_id, business_date) do update set last_number = order_number_counters.last_number + 1
              returning business_date, last_number',
-            [$outlet->id, $outlet->timezone],
+            [$outlet->id, $businessDate, $outlet->timezone],
         );
         $queueNumber = (int) $counter->last_number;
 
@@ -577,13 +655,13 @@ final class OrderWorkflow
         }
     }
 
-    private function auditBase(object $order, User $actor): array
+    private function auditBase(object $order, ?User $actor): array
     {
         return [
             'company_id' => $order->company_id,
             'brand_id' => $order->brand_id,
             'outlet_id' => $order->outlet_id,
-            'actor_id' => $actor->id,
+            'actor_id' => $actor?->id,
             'entity_type' => 'order',
             'entity_id' => $order->id,
         ];

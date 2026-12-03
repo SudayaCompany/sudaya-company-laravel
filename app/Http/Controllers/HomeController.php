@@ -48,10 +48,10 @@ class HomeController
             return null;
         }
         $categories = collect($menu['categories'])->keyBy('id');
-        // Produk tersedia, yang berfoto lebih dulu; urutan menu dipertahankan.
+        // Produk tersedia: bestseller lebih dulu, lalu yang berfoto; urutan menu dipertahankan (sort stabil).
         $featured = collect($menu['products'])
             ->filter(fn ($p) => $p['isAvailable'])
-            ->sortBy(fn ($p) => $p['imageUrl'] === null ? 1 : 0)
+            ->sortBy(fn ($p) => [($p['isBestseller'] ?? false) ? 0 : 1, $p['imageUrl'] === null ? 1 : 0])
             ->take(self::FEATURED)
             ->map(fn ($p) => [
                 'id' => $p['id'],
@@ -59,6 +59,7 @@ class HomeController
                 'description' => $p['description'],
                 'price' => $p['price'],
                 'imageUrl' => $p['imageUrl'],
+                'isBestseller' => $p['isBestseller'] ?? false,
                 'category' => $categories[$p['categoryId']]['name'] ?? null,
             ])
             ->values()

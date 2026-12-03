@@ -10,9 +10,11 @@ use App\Services\Auth\AccessLoader;
 use App\Services\Catalog\CatalogInput;
 use App\Services\Catalog\MenuImages;
 use App\Services\Catalog\Storefront;
+use App\Services\Customers\Feedback;
 use App\Services\Inventory\InventoryLedger;
 use App\Services\Outlets\OutletSettings;
 use App\Services\Push\NewOrderPush;
+use App\Services\Site\SiteContent;
 use App\Support\Access\AccessScope;
 use App\Support\Orders\OrderFlow;
 use Carbon\CarbonImmutable;
@@ -37,12 +39,13 @@ final class OrderEngine
 
     public const ORDER_PAGE_SIZE = 25;
 
-    private const OUTLET_COLUMNS = ['id', 'code', 'name', 'company_id', 'brand_id', 'timezone', 'order_number_prefix', 'pending_payment_ttl_minutes', 'is_active', 'qris_image_path'];
+    private const OUTLET_COLUMNS = ['id', 'code', 'name', 'company_id', 'brand_id', 'timezone', 'order_number_prefix', 'pending_payment_ttl_minutes', 'is_active', 'qris_image_path', 'address'];
 
     public function __construct(
         private AuditLogger $audit,
         private AccessLoader $access,
         private Storefront $storefront,
+        private Apiqris $apiqris,
     ) {}
 
     /**
@@ -176,7 +179,15 @@ final class OrderEngine
         if (! $isPos && ($nameError = CheckoutInput::requireCustomerName($input)) !== null) {
             throw new AccessException('invalid', $nameError);
         }
-        if (! $isPos && ($departmentError = CheckoutInput::requireDepartment($input)) !== null) {
+        // QR divisi (keputusan owner 1 Desember 2026): diambil di counter, divisi = nama QR meja yang
+        // dipindai (dicek terdaftar setelah insert), nomor telepon wajib. QR umum (qr_counter): tanpa divisi.
+        if ($channel === 'qr_table' && $input['type'] === 'takeaway' && $input['tableNumber'] !== null) {
+            $input['department'] = $input['tableNumber'];
+            if ($input['customerPhone'] === null) {
+                throw new AccessException('invalid', 'Nomor telepon wajib diisi.');
+            }
+        }
+        if (! $isPos && $channel !== 'qr_counter' && ($departmentError = CheckoutInput::requireDepartment($input)) !== null) {
             throw new AccessException('invalid', $departmentError);
         }
         $row = isset($outlet['id'])
@@ -190,6 +201,9 @@ final class OrderEngine
         if ($input['paymentMethod'] === 'qris' && $row->qris_image_path === null) {
             throw new AccessException('invalid', 'QRIS belum tersedia di outlet ini. Silakan pilih tunai.');
         }
+        // Pesanan manual yang lupa dicatat (keputusan owner 1 Desember 2026): kasir boleh memilih
+        // tanggal sampai 7 hari ke belakang; tanggal pesanan, nomor antrean, bayar, dan laporan ikut tanggal itu.
+        $backdate = $isPos ? self::backdate(is_array($raw) ? ($raw['orderDate'] ?? null) : null, $row->timezone) : null;
         if ($isPos) {
             if ($row->company_id !== $actor->company_id) {
                 throw new AccessException('not_found', 'Pesanan tidak ditemukan.');
@@ -221,7 +235,7 @@ final class OrderEngine
         $token = $isPos ? null : GuestTokens::create();
         $requestHash = CheckoutInput::requestHash($input);
 
-        return DB::transaction(function () use ($channel, $row, $actor, $input, $quote, $subtotal, $total, $payOnDelivery, $meeting, $token, $requestHash, $context) {
+        return DB::transaction(function () use ($channel, $row, $actor, $input, $quote, $subtotal, $total, $payOnDelivery, $meeting, $token, $requestHash, $backdate, $context) {
             // Permintaan di luar menu: baris tanpa harga (status pending) yang diisi kasir sebelum
             // pembayaran bisa diterima; total awal hanya menu yang ada di daftar.
             $inserted = DB::selectOne(
@@ -267,7 +281,7 @@ final class OrderEngine
             // QR meja (EXT-026): meja harus terdaftar dan aktif di outlet ini. Dicek setelah insert
             // agar retry order lama tetap dikembalikan; order baru yang gagal ikut di-rollback.
             // POS, kiosk, web, dan takeaway dari QR meja tidak terpengaruh.
-            if ($channel === 'qr_table' && $input['type'] === 'dine_in') {
+            if ($channel === 'qr_table' && ($input['type'] === 'dine_in' || ($input['type'] === 'takeaway' && $input['tableNumber'] !== null))) {
                 if ($input['tableNumber'] === null) {
                     throw new AccessException('invalid', 'Nomor meja wajib untuk pesanan dari QR meja.');
                 }
@@ -322,6 +336,13 @@ final class OrderEngine
                 'amount' => $total,
                 'created_by' => $actor?->id,
             ]);
+            if ($backdate !== null) {
+                // Jam tetap jam sekarang, tanggal mundur. business_date terisi = penanda bagi settle().
+                DB::update(
+                    'update orders set created_at = (?::date + (now() at time zone ?)::time) at time zone ?, business_date = ?::date where id = ?',
+                    [$backdate, $row->timezone, $row->timezone, $backdate, $orderId],
+                );
+            }
 
             $this->audit->record([
                 'company_id' => $row->company_id,
@@ -341,6 +362,7 @@ final class OrderEngine
                     'paymentMethod' => $input['paymentMethod'],
                     // Hanya dicatat bila ada; isi audit pesanan biasa tidak berubah.
                     ...($input['customRequest'] !== null ? ['customRequest' => true] : []),
+                    ...($backdate !== null ? ['orderDate' => $backdate] : []),
                 ],
             ], $context);
             if ($payOnDelivery) {
@@ -438,7 +460,7 @@ final class OrderEngine
             'meeting' => (bool) $order->is_meeting,
             'cancelReason' => $order->cancel_reason,
             'expiresAt' => $this->iso($order->expires_at),
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'timezone' => $outlet->timezone],
+            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'code' => $outlet->code, 'address' => $outlet->address, 'timezone' => $outlet->timezone],
             'lines' => $this->lines([$order->id])[$order->id] ?? [],
             'payments' => $payments->map(fn ($p) => [
                 'id' => $p->id,
@@ -593,6 +615,8 @@ final class OrderEngine
         }
         $method = DB::table('payments')->where('order_id', $order->id)->orderBy('created_at')->value('method');
         $awaitingQris = $method === 'qris' && $order->payment_status === 'pending' && $order->custom_request_status !== 'pending';
+        // APIQris aktif: QR dinamis (nominal + kode unik) dan lunas otomatis; gagal → QRIS statis.
+        $invoice = $awaitingQris ? $this->apiqris->invoice($order->id) : null;
 
         return [
             ...$this->publicOrder($order),
@@ -611,11 +635,35 @@ final class OrderEngine
             // kasir mengisi harga permintaan di luar menu (total final dulu, baru bayar).
             'qrisImageUrl' => $awaitingQris ? MenuImages::url($order->qris_image_path) : null,
             // QR dengan nominal pesanan terisi (dibuat dari kode QRIS statis outlet bila terbaca).
-            'qrisPayload' => $awaitingQris && $order->qris_payload !== null && (int) $order->total > 0 ? Qris::withAmount($order->qris_payload, (int) $order->total) : null,
+            'qrisPayload' => $invoice['qris'] ?? ($awaitingQris && $order->qris_payload !== null && (int) $order->total > 0 ? Qris::withAmount($order->qris_payload, (int) $order->total) : null),
+            // Yang harus dibayar (total + kode unik APIQris) dan apakah lunas terdeteksi otomatis.
+            'qrisAmount' => $invoice['amount'] ?? null,
+            'qrisAuto' => $invoice !== null,
+            // Nomor WhatsApp kontak (Admin → Konten situs) untuk kirim bukti bayar QRIS; konfirmasi tetap oleh kasir.
+            'proofWhatsapp' => $awaitingQris ? SiteContent::forPublic($order->brand_id)['whatsapp'] : null,
             'lines' => $this->lines([$order->id])[$order->id] ?? [],
             // Topik realtime turunan hash token: hanya pemegang token yang tahu.
             'topic' => GuestTokens::topic($order->access_token_hash),
+            'feedback' => $order->feedback_rating === null ? null : ['rating' => (int) $order->feedback_rating, 'comment' => $order->feedback_comment],
         ];
+    }
+
+    /**
+     * Ulasan pelanggan dari halaman status: hanya pemegang token, hanya pesanan selesai, sekali per pesanan.
+     * Update bersyarat (feedback_rating is null) sehingga kiriman ganda tidak menimpa ulasan pertama.
+     */
+    public function submitFeedback(mixed $orderId, ?string $token, mixed $rating, mixed $comment): void
+    {
+        $order = $this->guestOrder($orderId, $token) ?? throw AccessException::notFound();
+        $input = Feedback::input($rating, $comment);
+        if ($order['status'] !== 'completed') {
+            throw new AccessException('conflict', 'Ulasan bisa diberikan setelah pesanan selesai.');
+        }
+        $saved = DB::table('orders')->where('id', $order['id'])->whereNull('feedback_rating')
+            ->update(['feedback_rating' => $input['rating'], 'feedback_comment' => $input['comment'], 'feedback_at' => now()]);
+        if ($saved === 0) {
+            throw new AccessException('conflict', 'Ulasan untuk pesanan ini sudah dikirim. Terima kasih!');
+        }
     }
 
     // --- KDS -------------------------------------------------------------------------
@@ -724,6 +772,21 @@ final class OrderEngine
         }
 
         return $map;
+    }
+
+    /** Tanggal pesanan manual (Y-m-d): hari ini s.d. 7 hari lalu menurut zona outlet; null = hari ini. */
+    public static function backdate(mixed $value, string $timezone): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $today = CarbonImmutable::now($timezone)->startOfDay();
+        $date = is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 ? CarbonImmutable::createFromFormat('!Y-m-d', $value, $timezone) : false;
+        if ($date === false || $date->format('Y-m-d') !== $value || $date->gt($today) || $date->lt($today->subDays(7))) {
+            throw new AccessException('invalid', 'Tanggal pesanan hanya boleh hari ini sampai 7 hari ke belakang.');
+        }
+
+        return $date->eq($today) ? null : $value;
     }
 
     private function loadOutlet(string $column, string $value): ?object

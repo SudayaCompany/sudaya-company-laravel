@@ -22,6 +22,7 @@ final class RouteAccess
         '/admin/cash' => ['cash.view'],
         '/admin/reports' => ['report.sales'],
         '/admin/customers' => ['customer.view'],
+        '/admin/feedback' => ['customer.view'],
         '/admin/inventory/stock-in' => ['inventory.receive'],
         '/admin/inventory/stock-out' => ['inventory.issue'],
         '/admin/inventory/recipes' => ['inventory.view'],

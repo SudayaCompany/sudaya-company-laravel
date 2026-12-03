@@ -106,7 +106,7 @@ final class Storefront
             ->orderBy('products.sort_order')
             ->orderBy('products.name')
             ->get([
-                'products.id', 'products.name', 'products.slug', 'products.description', 'products.image_path', 'products.category_id',
+                'products.id', 'products.name', 'products.slug', 'products.description', 'products.image_path', 'products.category_id', 'products.is_bestseller',
                 DB::raw('coalesce(outlet_products.price_override, products.base_price) as price'),
                 DB::raw('coalesce(outlet_products.is_available, true) as manual_available'),
                 'inventory_items.id as linked_item_id', 'inventory_items.stock_qty as linked_stock', 'inventory_items.is_active as linked_active',
@@ -162,6 +162,7 @@ final class Storefront
                     'imageUrl' => MenuImages::url($p->image_path),
                     'categoryId' => $p->category_id,
                     'price' => (int) $p->price,
+                    'isBestseller' => (bool) $p->is_bestseller,
                     'isAvailable' => $availability['effective'],
                     ...($withStock ? ['stockLimit' => $p->linked_item_id === null ? null : max(0, (int) floor((float) ($p->linked_stock ?? 0)))] : []),
                     'groups' => $groups,

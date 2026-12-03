@@ -30,9 +30,11 @@ final class SiteContent
             ['title' => 'Pelatihan Kopi', 'body' => 'Kelas seputar kopi untuk umum dan calon barista: mengenal biji kopi, teknik seduh, hingga dasar pelayanan di kedai. Jadwal terbaru ada di Info pelatihan.'],
             ['title' => 'Pemberdayaan Petani Kopi', 'body' => 'Pendampingan petani kopi agar panen dan pengolahan kopinya makin baik dan bernilai, sehingga kopi yang Anda nikmati ikut menyejahterakan petaninya.'],
         ],
-        'donationUrl' => 'https://sahabatberbagi.org',
+        'donationUrl' => 'https://sahabatberbagi.org/s/dukung-petani-wojv?ref=sudaya',
         'whatsapp' => null,
-        'instagram' => null,
+        // Akun resmi (permintaan owner 1 Desember 2026); admin tetap bisa mengubah di Konten situs.
+        'instagram' => 'sudayacoffee',
+        'youtube' => 'ZakatSukses',
         'email' => null,
         'trainings' => [],
     ];
@@ -81,6 +83,7 @@ final class SiteContent
             'links' => [
                 'whatsapp' => $content['whatsapp'] === null ? null : 'https://wa.me/'.$content['whatsapp'],
                 'instagram' => $content['instagram'] === null ? null : 'https://instagram.com/'.$content['instagram'],
+                'youtube' => $content['youtube'] === null ? null : 'https://www.youtube.com/@'.$content['youtube'],
                 'email' => $content['email'] === null ? null : 'mailto:'.$content['email'],
             ],
         ];
@@ -160,6 +163,7 @@ final class SiteContent
             'donationUrl' => self::url($raw['donationUrl'] ?? null, 'Tautan sedekah'),
             'whatsapp' => self::whatsapp($raw['whatsapp'] ?? null),
             'instagram' => self::instagram($raw['instagram'] ?? null),
+            'youtube' => self::youtube($raw['youtube'] ?? null),
             'email' => self::email($raw['email'] ?? null),
             'trainings' => array_map(fn ($t, $i) => [
                 'title' => self::text(is_array($t) ? ($t['title'] ?? null) : null, 'Judul pelatihan '.($i + 1), 100, required: true),
@@ -201,6 +205,22 @@ final class SiteContent
         $handle = trim(ltrim($handle, '@'), '/');
         if (! preg_match('/^[A-Za-z0-9._]{1,30}$/', $handle)) {
             self::fail('Akun Instagram tidak valid, mis. @sudayacoffee.');
+        }
+
+        return $handle;
+    }
+
+    /** Kanal YouTube: @nama, nama, atau tautan youtube.com/@nama → nama. */
+    public static function youtube(mixed $value): ?string
+    {
+        $value = self::text($value, 'YouTube', 120);
+        if ($value === null) {
+            return null;
+        }
+        $handle = preg_replace('#^(https?://)?(www\.|m\.)?youtube\.com/#i', '', $value);
+        $handle = trim(ltrim($handle, '@'), '/');
+        if (! preg_match('/^[A-Za-z0-9._-]{3,30}$/', $handle)) {
+            self::fail('Kanal YouTube tidak valid, mis. @ZakatSukses.');
         }
 
         return $handle;

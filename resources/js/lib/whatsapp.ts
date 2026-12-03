@@ -19,3 +19,9 @@ export function whatsappReadyLink(
     : `Halo${name}, pesanan ${order.orderNumber ?? ""} dari Sudaya Coffee sudah siap. Silakan ambil di counter. Terima kasih!`;
   return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
 }
+
+/** Pelanggan → WhatsApp Sudaya: pesan konfirmasi QRIS; screenshot bukti bayar dilampirkan sendiri di chat. */
+export function whatsappProofLink(intl: string, order: { reference: string; customerName: string | null; total: string; outletName: string }) {
+  const text = `Halo Sudaya Coffee, saya${order.customerName ? ` ${order.customerName}` : ""} sudah bayar QRIS ${order.total} untuk pesanan ${order.reference} (${order.outletName}). Berikut bukti pembayarannya:`;
+  return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
+}

@@ -15,7 +15,8 @@ use Illuminate\Support\Str;
  * File owner hanya berisi nama menu, tanpa harga. Keputusan owner 12 November: 22 menu
  * langsung AKTIF dan tampil "Harga menyusul" (belum bisa dipesan) sampai harganya diisi.
  * Harga bisa masuk dua cara: admin mengisi di Admin → Menu, atau kolom `price` di MENU diisi
- * lalu `--sync` dijalankan. Harga yang sudah diisi admin tidak pernah ditimpa.
+ * lalu `--sync` dijalankan. Harga yang sudah diisi admin tidak ditimpa, kecuali `--sync --reprice`.
+ * Keputusan owner 26 November: semua menu Rp15.000, Americano Rp12.000.
  * Deskripsi dibuat dari nama/jenis minuman (owner belum memberi) dan bisa diubah admin.
  *
  * Idempoten (SKU SDY-xx). `--sync` menyelaraskan menu yang sudah ada (nama, deskripsi,
@@ -26,6 +27,7 @@ class RealMenuCommand extends Command
     protected $signature = 'sudaya:menu-asli
         {--company=sudaya : Kode company}
         {--sync : Selaraskan menu yang sudah ada dengan data ini (harga dari admin tidak ditimpa)}
+        {--reprice : Bersama --sync: timpa harga yang sudah ada dengan harga di data}
         {--remove : Hapus menu asli hasil impor ini}';
 
     protected $description = 'Memasukkan 22 menu asli Sudaya (aktif, "Harga menyusul" sampai harga diisi)';
@@ -48,49 +50,49 @@ class RealMenuCommand extends Command
      * @var list<array{category: string, name: string, serve: ?string, description: string, price: ?int, americano?: bool}>
      */
     public const MENU = [
-        ['category' => 'Coffee Espresso', 'name' => 'Americano', 'serve' => 'ice_hot', 'americano' => true, 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Americano', 'serve' => 'ice_hot', 'americano' => true, 'price' => 12000,
             'description' => 'Espresso dengan air: ringan, bersih, dan menyegarkan. Pilih Original atau varian Americano Series (Matcha, Sitrus); varian lain bisa request lewat catatan.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Cappuccino', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Cappuccino', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Espresso dengan susu dan busa susu yang tebal, rasa kopinya seimbang dan lembut.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Caffe Latte', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Caffe Latte', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Espresso dengan banyak susu, lembut dengan rasa kopi yang halus.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Seasalt Caramel Latte', 'serve' => 'ice', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Seasalt Caramel Latte', 'serve' => 'ice', 'price' => 15000,
             'description' => 'Latte dengan karamel dan sentuhan garam laut: manis, sedikit gurih, dan segar. Disajikan dingin.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Butterscotch Latte', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Butterscotch Latte', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Latte dengan butterscotch yang manis legit beraroma karamel mentega.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Hazelnut Latte', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Hazelnut Latte', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Latte dengan aroma kacang hazelnut yang harum dan manis lembut.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Vanilla Latte', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Vanilla Latte', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Latte dengan vanila: manis lembut dan wangi.'],
-        ['category' => 'Coffee Espresso', 'name' => 'Sudaya Coffee', 'serve' => 'ice', 'price' => null,
+        ['category' => 'Coffee Espresso', 'name' => 'Sudaya Coffee', 'serve' => 'ice', 'price' => 15000,
             'description' => 'Kopi racikan khas Sudaya Coffee. Disajikan dingin.'],
-        ['category' => 'Non Coffee', 'name' => 'Chocolate', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Non Coffee', 'name' => 'Chocolate', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Minuman cokelat yang creamy dan manis, pilihan untuk yang tidak minum kopi.'],
-        ['category' => 'Non Coffee', 'name' => 'Chocolate Berry', 'serve' => 'ice', 'price' => null,
+        ['category' => 'Non Coffee', 'name' => 'Chocolate Berry', 'serve' => 'ice', 'price' => 15000,
             'description' => 'Cokelat berpadu rasa buah berry yang segar. Disajikan dingin.'],
-        ['category' => 'Non Coffee', 'name' => 'Maren', 'serve' => 'ice', 'price' => null,
+        ['category' => 'Non Coffee', 'name' => 'Maren', 'serve' => 'ice', 'price' => 15000,
             'description' => 'Matcha + aren: wangi teh hijau dengan manis legit gula aren. Disajikan dingin.'],
-        ['category' => 'Non Coffee', 'name' => 'Matcha Berry', 'serve' => 'ice', 'price' => null,
+        ['category' => 'Non Coffee', 'name' => 'Matcha Berry', 'serve' => 'ice', 'price' => 15000,
             'description' => 'Matcha berpadu rasa buah berry, segar dengan sedikit asam. Disajikan dingin.'],
-        ['category' => 'Non Coffee', 'name' => 'Matcha Latte', 'serve' => 'ice_hot', 'price' => null,
+        ['category' => 'Non Coffee', 'name' => 'Matcha Latte', 'serve' => 'ice_hot', 'price' => 15000,
             'description' => 'Matcha dengan susu: lembut dengan rasa teh hijau yang khas.'],
-        ['category' => 'Non Coffee', 'name' => 'Strawberry Manis', 'serve' => 'ice', 'price' => null,
+        ['category' => 'Non Coffee', 'name' => 'Strawberry Manis', 'serve' => 'ice', 'price' => 15000,
             'description' => 'Minuman stroberi yang manis dan segar. Disajikan dingin.'],
-        ['category' => 'Tea', 'name' => 'Sweet Tea', 'serve' => null, 'price' => null,
+        ['category' => 'Tea', 'name' => 'Sweet Tea', 'serve' => null, 'price' => 15000,
             'description' => 'Teh manis klasik yang menyegarkan.'],
-        ['category' => 'Tea', 'name' => 'Lemon Tea', 'serve' => null, 'price' => null,
+        ['category' => 'Tea', 'name' => 'Lemon Tea', 'serve' => null, 'price' => 15000,
             'description' => 'Teh dengan perasan lemon, segar dan sedikit asam.'],
-        ['category' => 'Tea', 'name' => 'Lychee Tea', 'serve' => null, 'price' => null,
+        ['category' => 'Tea', 'name' => 'Lychee Tea', 'serve' => null, 'price' => 15000,
             'description' => 'Teh dengan rasa leci yang manis dan wangi.'],
-        ['category' => 'Tea', 'name' => 'Thai Tea', 'serve' => null, 'price' => null,
+        ['category' => 'Tea', 'name' => 'Thai Tea', 'serve' => null, 'price' => 15000,
             'description' => 'Teh ala Thailand dengan susu, manis dan creamy.'],
-        ['category' => 'Mocktail', 'name' => 'Lemonade Telang', 'serve' => null, 'price' => null,
+        ['category' => 'Mocktail', 'name' => 'Lemonade Telang', 'serve' => null, 'price' => 15000,
             'description' => 'Lemonade segar dengan bunga telang yang memberi warna biru keunguan alami.'],
-        ['category' => 'Mocktail', 'name' => 'Twilight', 'serve' => null, 'price' => null,
+        ['category' => 'Mocktail', 'name' => 'Twilight', 'serve' => null, 'price' => 15000,
             'description' => 'Mocktail segar racikan Sudaya Coffee.'],
-        ['category' => 'Manual Brew', 'name' => 'V60', 'serve' => null, 'price' => null,
+        ['category' => 'Manual Brew', 'name' => 'V60', 'serve' => null, 'price' => 15000,
             'description' => 'Kopi seduh manual metode V60 (pour over): rasanya bersih dan karakter biji kopinya lebih terasa.'],
-        ['category' => 'Manual Brew', 'name' => 'Japanese Iced Coffee', 'serve' => null, 'price' => null,
+        ['category' => 'Manual Brew', 'name' => 'Japanese Iced Coffee', 'serve' => null, 'price' => 15000,
             'description' => 'Kopi seduh manual ala Jepang: diseduh panas langsung di atas es, rasanya bersih dan segar.'],
     ];
 
@@ -191,9 +193,9 @@ class RealMenuCommand extends Command
                     continue;
                 }
 
-                // Harga dari admin menang; harga di data hanya mengisi yang masih kosong (Rp0).
+                // Harga dari admin menang (kecuali --reprice); harga di data hanya mengisi yang masih kosong (Rp0).
                 $price = (int) $current->base_price;
-                if ($item['price'] !== null && $price === 0) {
+                if ($item['price'] !== null && $price !== $item['price'] && ($price === 0 || $this->option('reprice'))) {
                     $price = $item['price'];
                     $report['priced']++;
                 }

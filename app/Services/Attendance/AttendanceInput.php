@@ -124,12 +124,12 @@ final class AttendanceInput
     /**
      * Pengajuan koreksi oleh staf. Jam dalam waktu lokal outlet ("YYYY-MM-DDTHH:MM").
      *
-     * @return array{kind: string, attendanceId: string|null, checkIn: string|null, checkOut: string, reason: string}
+     * @return array{kind: string, attendanceId: string|null, checkIn: string|null, checkOut: string|null, reason: string}
      */
     public static function correction(array $raw): array
     {
         $kind = $raw['kind'] ?? null;
-        if (! in_array($kind, ['missing_attendance', 'missing_check_out', 'extra_hours'], true)) {
+        if (! in_array($kind, ['missing_attendance', 'missing_check_in', 'missing_check_out', 'extra_hours'], true)) {
             self::fail('Pilih jenis koreksi.');
         }
         $local = function ($value, string $label) {
@@ -139,9 +139,11 @@ final class AttendanceInput
 
             return $value;
         };
-        $checkOut = $local($raw['checkOut'] ?? null, 'Jam pulang');
-        $checkIn = $kind === 'missing_attendance' ? $local($raw['checkIn'] ?? null, 'Jam masuk') : null;
-        $attendanceId = $kind !== 'missing_attendance' ? CatalogInput::uuid($raw['attendanceId'] ?? null) : null;
+        $newSession = in_array($kind, ['missing_attendance', 'missing_check_in'], true);
+        // Absen masuk saja tidak punya jam pulang: staf absen pulang biasa setelah disetujui.
+        $checkOut = $kind === 'missing_check_in' ? null : $local($raw['checkOut'] ?? null, 'Jam pulang');
+        $checkIn = $newSession ? $local($raw['checkIn'] ?? null, 'Jam masuk') : null;
+        $attendanceId = $newSession ? null : CatalogInput::uuid($raw['attendanceId'] ?? null);
 
         return [
             'kind' => $kind,

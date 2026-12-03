@@ -14,7 +14,7 @@ import { amountFromDigits, shortRupiah, tenderSuggestions } from "@/lib/money";
 import type { StaffOrder } from "@/lib/orders";
 import { cn } from "@/lib/utils";
 
-export type OrderActionFlags = { canConfirmCash: boolean; canCancel: boolean; canDecide: boolean; canRefund: boolean; canOpenCash?: boolean };
+export type OrderActionFlags = { canConfirmCash: boolean; canCancel: boolean; canDecide: boolean; canRefund: boolean; canOpenCash?: boolean; canCorrectPayment?: boolean };
 
 /** Kirim aksi ke server; pesan sukses/error tampil lewat flash. */
 function useAction() {
@@ -111,6 +111,8 @@ export function OrderActions({
           )}
         </div>
       ) : null}
+
+      {flags.canCorrectPayment ? <CorrectPayment base={base} orderId={order.id} total={order.total} /> : null}
 
       {area === "admin" && !terminal ? (
         <p className="text-xs text-muted-foreground">Pembayaran, pembatalan, dan refund dilakukan dari halaman Kasir.</p>
@@ -245,6 +247,54 @@ function CancelOrder({ orderId, paid }: { orderId: string; paid: boolean }) {
             <Button variant="destructive" disabled={pending || reason.trim().length < 3} onClick={() => run(`/pos/orders/${orderId}/cancel`, { reason }, () => setOpen(false))}>
               {pending ? <Loader2Icon className="animate-spin" /> : null}
               {paid ? "Ajukan" : "Batalkan"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** Admin: uang sudah diterima tetapi pesanan tercatat belum dibayar/kedaluwarsa (mis. telat konfirmasi). */
+function CorrectPayment({ base, orderId, total }: { base: string; orderId: string; total: number }) {
+  const [open, setOpen] = useState(false);
+  const [method, setMethod] = useState<"cash" | "qris">("qris");
+  const [reason, setReason] = useState("");
+  const { pending, run } = useAction();
+
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        <CheckCircle2Icon /> Koreksi: sudah dibayar
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tandai sudah dibayar?</DialogTitle>
+            <DialogDescription>
+              Untuk pesanan yang uangnya {formatRupiah(total)} sudah diterima tetapi tercatat belum dibayar atau dibatalkan otomatis. Pesanan ditandai lunas dan selesai, stok dipotong, dan koreksi tercatat di log aktivitas.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div role="radiogroup" aria-label="Metode pembayaran" className="flex gap-2">
+              {(["qris", "cash"] as const).map((m) => (
+                <Button key={m} type="button" role="radio" aria-checked={method === m} variant={method === m ? "default" : "outline"} onClick={() => setMethod(m)}>
+                  {m === "qris" ? "QRIS" : "Tunai"}
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="correct-reason">Alasan</Label>
+              <Textarea id="correct-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="mis. dana QRIS sudah masuk, telat dikonfirmasi" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Kembali
+            </Button>
+            <Button disabled={pending || reason.trim().length < 3} onClick={() => run(`${base}/orders/${orderId}/correct-payment`, { method, reason }, () => setOpen(false))}>
+              {pending ? <Loader2Icon className="animate-spin" /> : null}
+              Tandai lunas
             </Button>
           </DialogFooter>
         </DialogContent>

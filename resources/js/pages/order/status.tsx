@@ -1,11 +1,12 @@
-import { Head, Link } from "@inertiajs/react";
-import { CheckIcon, ClockIcon, CoffeeIcon, FileTextIcon, SearchXIcon, XCircleIcon } from "lucide-react";
+import { Head, Link, useForm } from "@inertiajs/react";
+import { CheckIcon, ClockIcon, CoffeeIcon, FileTextIcon, SearchXIcon, StarIcon, XCircleIcon } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 
 import { Brand } from "@/components/brand";
 import { EmptyState } from "@/components/empty-state";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { CustomRequestRow } from "@/components/orders/order-parts";
 import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import { formatPriceDelta, formatRupiah } from "@/lib/format";
@@ -20,6 +21,7 @@ import {
   type PaymentStatus,
 } from "@/lib/orders";
 import { showSystemNotification } from "@/lib/push";
+import { whatsappProofLink } from "@/lib/whatsapp";
 import { cn } from "@/lib/utils";
 
 type GuestOrder = {
@@ -47,10 +49,17 @@ type GuestOrder = {
   qrisImageUrl?: string | null;
   /** QRIS dengan nominal pesanan sudah terisi (dibuat dari QRIS statis outlet). */
   qrisPayload?: string | null;
+  /** APIQris: yang harus dibayar (total + kode unik); lunas terdeteksi otomatis. */
+  qrisAmount?: number | null;
+  qrisAuto?: boolean;
+  /** WhatsApp Sudaya (format 628…) untuk kirim bukti bayar QRIS. */
+  proofWhatsapp?: string | null;
   lines: OrderLine[];
   /** Permintaan di luar menu: harganya diisi kasir dulu, baru bisa dibayar. */
   customRequest?: CustomRequest | null;
   topic: string;
+  /** Ulasan pelanggan (sekali per pesanan, setelah selesai). */
+  feedback?: { rating: number; comment: string | null } | null;
 };
 
 /** Gambar QR (GIF data URL) dari isi QRIS: tampil dan bisa disimpan ke galeri. */
@@ -154,8 +163,11 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
               <div className="flex flex-col items-center gap-3 rounded-2xl border bg-white p-4 text-center text-black">
                 <p className="text-sm font-medium">{order.qrisPayload ? "Scan QRIS Sudaya, nominal sudah terisi" : "Scan QRIS Sudaya lalu bayar tepat"}</p>
                 <p className="text-2xl font-bold tabular-nums" data-testid="qris-amount">
-                  {formatRupiah(order.total)}
+                  {formatRupiah(order.qrisAmount ?? order.total)}
                 </p>
+                {order.qrisAmount && order.qrisAmount !== order.total ? (
+                  <p className="-mt-2 text-xs text-neutral-600">Termasuk kode unik {formatRupiah(order.qrisAmount - order.total)} agar pembayaranmu dikenali otomatis.</p>
+                ) : null}
                 {(() => {
                   const src = order.qrisPayload ? qrDataUrl(order.qrisPayload) : order.qrisImageUrl!;
                   return (
@@ -173,8 +185,19 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
                     </>
                   );
                 })()}
+                {order.proofWhatsapp && !order.qrisAuto ? (
+                  <a
+                    href={whatsappProofLink(order.proofWhatsapp, { reference: order.reference, customerName: order.customerName, total: formatRupiah(order.total), outletName: order.outletName })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(buttonVariants(), "min-h-11 rounded-full")}
+                    data-testid="qris-proof-whatsapp"
+                  >
+                    Sudah bayar? Kirim bukti via WhatsApp
+                  </a>
+                ) : null}
                 <p className="text-xs text-neutral-600">
-                  Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri.
+                  Pesan dari HP yang sama? Simpan gambar lalu pilih "scan dari galeri" di aplikasi bank/e-wallet. {order.qrisAuto ? "Setelah bayar, pembayaran terdeteksi otomatis dan halaman ini berubah sendiri." : "Setelah bayar, kasir mengonfirmasi dan halaman ini berubah sendiri."}
                   Kode pesanan <span className="font-mono font-semibold">{order.reference}</span>.
                 </p>
               </div>
@@ -283,6 +306,8 @@ function OrderStatusView({ order }: { order: GuestOrder }) {
         {requestPending ? <p className="text-xs text-muted-foreground">Belum termasuk permintaan di luar menu; harganya diisi kasir.</p> : null}
       </section>
 
+      {order.status === "completed" ? <FeedbackCard orderId={order.id} feedback={order.feedback ?? null} /> : null}
+
       {order.paymentStatus === "paid" || (order.meeting && !cancelled) ? (
         <Link href={`/order/status/${order.id}/invoice`} className={cn(buttonVariants({ size: "lg" }), "h-12 rounded-full")} data-testid="invoice-link">
           <FileTextIcon /> Lihat & unduh invoice
@@ -377,5 +402,66 @@ function NotifyToggle() {
     >
       Aktifkan notifikasi saat pesanan siap
     </button>
+  );
+}
+
+/** Ulasan setelah pesanan selesai: bintang 1–5 + komentar opsional, sekali per pesanan. */
+function FeedbackCard({ orderId, feedback }: { orderId: string; feedback: { rating: number; comment: string | null } | null }) {
+  const form = useForm({ rating: 0, comment: "" });
+  if (feedback) {
+    return (
+      <section className="flex flex-col gap-2 rounded-3xl border p-5 text-sm" data-testid="feedback-done">
+        <p className="font-semibold">Terima kasih atas ulasannya!</p>
+        <Stars value={feedback.rating} />
+        {feedback.comment ? <p className="text-muted-foreground italic">“{feedback.comment}”</p> : null}
+      </section>
+    );
+  }
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-3xl border p-5 text-sm"
+      data-testid="feedback-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        form.post(`/order/status/${orderId}/feedback`, { preserveScroll: true });
+      }}
+    >
+      <p className="font-semibold">Bagaimana pesananmu?</p>
+      <div role="radiogroup" aria-label="Nilai pesanan" className="flex gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={form.data.rating === n}
+            aria-label={`${n} bintang`}
+            onClick={() => form.setData("rating", n)}
+            className="flex size-11 items-center justify-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <StarIcon className={cn("size-8", n <= form.data.rating ? "fill-brand text-brand" : "text-muted-foreground")} />
+          </button>
+        ))}
+      </div>
+      <Textarea
+        aria-label="Komentar (opsional)"
+        placeholder="Ceritakan pengalamanmu (opsional)"
+        maxLength={500}
+        value={form.data.comment}
+        onChange={(e) => form.setData("comment", e.target.value)}
+      />
+      <Button type="submit" className="min-h-11 rounded-full" disabled={form.data.rating === 0 || form.processing}>
+        Kirim ulasan
+      </Button>
+    </form>
+  );
+}
+
+function Stars({ value }: { value: number }) {
+  return (
+    <p className="flex gap-0.5" aria-label={`${value} dari 5 bintang`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <StarIcon key={n} aria-hidden className={cn("size-5", n <= value ? "fill-brand text-brand" : "text-muted-foreground")} />
+      ))}
+    </p>
   );
 }

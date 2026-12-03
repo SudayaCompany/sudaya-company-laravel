@@ -1,5 +1,5 @@
 import { router } from "@inertiajs/react";
-import { CalendarClockIcon, ClipboardPenIcon, Loader2Icon } from "lucide-react";
+import { CalendarClockIcon, ClipboardPenIcon, Loader2Icon, LogInIcon, LogOutIcon } from "lucide-react";
 import { useState } from "react";
 
 import { EmptyState } from "@/components/empty-state";
@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StaffShell } from "@/layouts/staff-shell";
 import { formatMinutes } from "@/lib/attendance";
 import { useInlineFlashError } from "@/lib/feedback";
+import { cn } from "@/lib/utils";
 
 type Row = { id: string; businessDate: string; checkInAt: string | null; checkOutAt: string | null; workingMinutes: number | null; manual: boolean };
 type Props = { month: string; timezone: string; rows: Row[]; totals: { days: number; minutes: number } };
@@ -79,11 +80,11 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
   );
 }
 
-type Kind = "missing_attendance" | "missing_check_out" | "extra_hours";
+type Kind = "missing_attendance" | "missing_check_in" | "missing_check_out" | "extra_hours";
 
 /**
- * Pengajuan koreksi: lupa absen (masuk + pulang), lupa absen pulang, atau tambahan jam kerja
- * (masih bekerja setelah absen pulang; absen masuk hanya sekali per hari). Disetujui Manager/Owner.
+ * Pengajuan absen: absen masuk dan absen pulang dipilih terpisah (satu atau keduanya, 3 Desember 2026),
+ * atau tambahan jam kerja (masih bekerja setelah absen pulang). Berlaku setelah disetujui Manager/Owner.
  */
 function CorrectionDialog({
   openSessions,
@@ -97,10 +98,23 @@ function CorrectionDialog({
   day: Intl.DateTimeFormat;
 }) {
   useInlineFlashError();
-  // Dari tombol "Ajukan tambahan jam kerja" di halaman Absen: dialog langsung terbuka di jenis itu.
-  const wantsExtra = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("extra") && closedSessions.length > 0;
-  const [open, setOpen] = useState(wantsExtra);
-  const [kind, setKind] = useState<Kind>(wantsExtra ? "extra_hours" : openSessions.length > 0 ? "missing_check_out" : "missing_attendance");
+  // Dari halaman Absen: ?extra = tambahan jam kerja, ?ajukan = langsung buka form pengajuan.
+  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const wantsExtra = !!params?.has("extra") && closedSessions.length > 0;
+  const [open, setOpen] = useState(wantsExtra || !!params?.has("ajukan"));
+  const [extra, setExtra] = useState(wantsExtra);
+  const [checkInPicked, setCheckInPicked] = useState(openSessions.length === 0);
+  const [checkOutPicked, setCheckOutPicked] = useState(openSessions.length > 0);
+  const kind: Kind | null = extra
+    ? "extra_hours"
+    : checkInPicked && checkOutPicked
+      ? "missing_attendance"
+      : checkInPicked
+        ? "missing_check_in"
+        : checkOutPicked
+          ? "missing_check_out"
+          : null;
+  const pickSession = kind === "extra_hours" || kind === "missing_check_out";
   const sessions = kind === "extra_hours" ? closedSessions : openSessions;
   const [attendanceId, setAttendanceId] = useState((wantsExtra ? closedSessions : openSessions)[0]?.id ?? "");
   const [checkIn, setCheckIn] = useState("");
@@ -108,19 +122,26 @@ function CorrectionDialog({
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const missingOut = kind !== "missing_attendance";
-  const valid = reason.trim().length >= 3 && checkOut !== "" && (missingOut ? attendanceId !== "" : checkIn !== "");
-  const chooseKind = (next: Kind) => {
-    setKind(next);
-    setAttendanceId((next === "extra_hours" ? closedSessions : openSessions)[0]?.id ?? "");
+  const needsIn = kind === "missing_attendance" || kind === "missing_check_in";
+  const needsOut = kind !== null && kind !== "missing_check_in";
+  const valid =
+    kind !== null &&
+    reason.trim().length >= 3 &&
+    (!needsIn || checkIn !== "") &&
+    (!needsOut || checkOut !== "") &&
+    (!pickSession || sessions.some((s) => s.id === attendanceId));
+  const chooseExtra = (next: boolean) => {
+    setExtra(next);
+    setAttendanceId((next ? closedSessions : openSessions)[0]?.id ?? "");
   };
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!kind) return;
     setError(null);
     router.post(
       "/staff/attendance/corrections",
-      { kind, attendanceId: missingOut ? attendanceId : null, checkIn: missingOut ? null : checkIn, checkOut, reason },
+      { kind, attendanceId: pickSession ? attendanceId : null, checkIn: needsIn ? checkIn : null, checkOut: needsOut ? checkOut : null, reason },
       {
         preserveScroll: true,
         onStart: () => setPending(true),
@@ -139,31 +160,59 @@ function CorrectionDialog({
     );
   }
 
+  const toggle = (pressed: boolean) =>
+    cn(
+      "flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+      pressed ? "border-brand bg-brand/10 text-foreground" : "bg-card text-muted-foreground hover:border-brand",
+    );
+
   return (
     <>
       <Button variant="outline" size="lg" className="w-full" onClick={() => setOpen(true)}>
-        <ClipboardPenIcon aria-hidden /> Ajukan koreksi absen
+        <ClipboardPenIcon aria-hidden /> Ajukan absen
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Ajukan koreksi absen</DialogTitle>
-            <DialogDescription>Untuk lupa absen, GPS bermasalah, atau masih bekerja setelah absen pulang. Berlaku setelah disetujui Manager atau Owner.</DialogDescription>
+            <DialogTitle>Ajukan absen</DialogTitle>
+            <DialogDescription>Lupa absen masuk, lupa absen pulang, atau keduanya. Alasan wajib diisi. Berlaku setelah disetujui Manager atau Owner.</DialogDescription>
           </DialogHeader>
           <form id="correction-form" className="flex flex-col gap-4" onSubmit={submit}>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="correction-kind">Jenis koreksi</Label>
-              <NativeSelect id="correction-kind" className="w-full" value={kind} onChange={(e) => chooseKind(e.target.value as Kind)}>
-                <NativeSelectOption value="missing_attendance">Lupa absen (masuk dan pulang)</NativeSelectOption>
-                <NativeSelectOption value="missing_check_out" disabled={openSessions.length === 0}>
-                  Lupa absen pulang
-                </NativeSelectOption>
-                <NativeSelectOption value="extra_hours" disabled={closedSessions.length === 0}>
-                  Tambahan jam kerja (masih bekerja setelah absen pulang)
-                </NativeSelectOption>
-              </NativeSelect>
-            </div>
-            {missingOut ? (
+            {extra ? (
+              <p className="rounded-lg bg-muted p-3 text-sm">
+                Tambahan jam kerja: masih bekerja setelah absen pulang.{" "}
+                <button type="button" className="font-medium text-brand-strong underline underline-offset-2" onClick={() => chooseExtra(false)}>
+                  Ganti ke pengajuan absen
+                </button>
+              </p>
+            ) : (
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="mb-1.5 text-sm font-medium">Yang diajukan (pilih satu atau keduanya)</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" aria-pressed={checkInPicked} className={toggle(checkInPicked)} onClick={() => setCheckInPicked((v) => !v)}>
+                    <LogInIcon className="size-5" aria-hidden />
+                    Absen masuk
+                  </button>
+                  <button type="button" aria-pressed={checkOutPicked} className={toggle(checkOutPicked)} onClick={() => setCheckOutPicked((v) => !v)}>
+                    <LogOutIcon className="size-5" aria-hidden />
+                    Absen pulang
+                  </button>
+                </div>
+                {kind === null ? <p className="text-xs text-muted-foreground">Pilih absen masuk, absen pulang, atau keduanya.</p> : null}
+                {kind === "missing_check_in" ? (
+                  <p className="text-xs text-muted-foreground">Setelah disetujui, absen pulang seperti biasa dari halaman Absen.</p>
+                ) : null}
+                {kind === "missing_check_out" && openSessions.length === 0 ? (
+                  <p className="text-xs text-warning-strong">Tidak ada sesi yang belum absen pulang. Kalau lupa absen masuk juga, pilih keduanya.</p>
+                ) : null}
+                {closedSessions.length > 0 ? (
+                  <button type="button" className="w-fit text-xs font-medium text-brand-strong underline underline-offset-2" onClick={() => chooseExtra(true)}>
+                    Masih bekerja setelah absen pulang? Ajukan tambahan jam kerja
+                  </button>
+                ) : null}
+              </fieldset>
+            )}
+            {pickSession && sessions.length > 0 ? (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="correction-session">{kind === "extra_hours" ? "Sesi yang diperpanjang" : "Sesi yang belum absen pulang"}</Label>
                 <NativeSelect id="correction-session" className="w-full" value={attendanceId} onChange={(e) => setAttendanceId(e.target.value)}>
@@ -175,19 +224,26 @@ function CorrectionDialog({
                   ))}
                 </NativeSelect>
               </div>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="correction-in">Jam masuk</Label>
-                <Input id="correction-in" type="datetime-local" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} required />
+            ) : null}
+            {needsIn || needsOut ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {needsIn ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="correction-in">Jam masuk</Label>
+                    <Input id="correction-in" type="datetime-local" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} required />
+                  </div>
+                ) : null}
+                {needsOut ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="correction-out">{kind === "extra_hours" ? "Jam selesai bekerja" : "Jam pulang"}</Label>
+                    <Input id="correction-out" type="datetime-local" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} required />
+                  </div>
+                ) : null}
               </div>
-            )}
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="correction-out">{kind === "extra_hours" ? "Jam selesai bekerja" : "Jam pulang"}</Label>
-              <Input id="correction-out" type="datetime-local" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} required />
-            </div>
+            ) : null}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="correction-reason">Alasan</Label>
-              <Textarea id="correction-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Mis. HP mati saat jam pulang" />
+              <Textarea id="correction-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Mis. lupa absen masuk karena langsung ke supplier" />
               <p className="text-xs text-muted-foreground">Wajib, minimal 3 karakter.</p>
             </div>
             {error ? (
@@ -202,7 +258,7 @@ function CorrectionDialog({
             </Button>
             <Button type="submit" form="correction-form" disabled={!valid || pending}>
               {pending ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
-              Kirim koreksi
+              Kirim pengajuan
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -79,7 +79,7 @@ class ProductController
     {
         $actor = $request->user();
         $brandId = $this->catalog->scope($actor, $this->brandParam($request->input('brandId')))['brand']['id'];
-        $this->catalog->createProduct($actor, $brandId, $this->formValues($request), MenuImages::read($request->file('image')), AuditContext::fromRequest($request));
+        $this->catalog->createProduct($actor, $brandId, $this->formValues($request), MenuImages::readProductPhoto($request->file('image')), AuditContext::fromRequest($request));
 
         return $this->saved();
     }
@@ -87,7 +87,7 @@ class ProductController
     public function update(Request $request, string $product): RedirectResponse
     {
         $this->catalog->updateProduct($request->user(), $product, $this->formValues($request), [
-            'image' => MenuImages::read($request->file('image')),
+            'image' => MenuImages::readProductPhoto($request->file('image')),
             'remove' => $request->input('removeImage') === '1',
         ], AuditContext::fromRequest($request));
 
@@ -133,6 +133,7 @@ class ProductController
             'description' => $text('description'),
             'basePrice' => $text('basePrice'),
             'isActive' => in_array($request->input('isActive'), ['on', 'true', true], true),
+            'isBestseller' => in_array($request->input('isBestseller'), ['on', 'true', true], true),
             'modifierGroupIds' => is_array($groupIds) ? array_values(array_filter($groupIds, 'is_string')) : [],
         ];
     }

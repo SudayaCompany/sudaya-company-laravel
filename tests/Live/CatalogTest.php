@@ -176,6 +176,19 @@ class CatalogTest extends LiveTestCase
         $this->assertSame(27000, $after['basePrice']);
     }
 
+    public function test_tandai_bestseller_tersimpan_dan_tercatat_di_audit(): void
+    {
+        $menu = $this->seedMenu();
+        $admin = $this->ctx()->load($menu['admin']);
+        $edit = $this->catalog()->productForEdit($admin, $menu['americano']);
+        $this->assertFalse($edit['isBestseller'], 'bawaan bukan bestseller');
+        $this->catalog()->updateProduct($admin, $menu['americano'], [...$edit, 'isBestseller' => true], ['image' => null, 'remove' => false], $this->audit());
+
+        $this->assertTrue($this->catalog()->productForEdit($admin, $menu['americano'])['isBestseller']);
+        $log = DB::table('audit_logs')->where('entity_id', $menu['americano'])->where('action', 'product.updated')->first();
+        $this->assertSame(['isBestseller' => true], json_decode($log->after, true));
+    }
+
     public function test_perubahan_harga_dicatat_sebagai_price_changed(): void
     {
         $menu = $this->seedMenu();
