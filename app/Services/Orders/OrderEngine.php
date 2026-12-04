@@ -202,7 +202,7 @@ final class OrderEngine
             throw new AccessException('invalid', 'QRIS belum tersedia di outlet ini. Silakan pilih tunai.');
         }
         // Pesanan manual yang lupa dicatat (keputusan owner 1 Desember 2026): kasir boleh memilih
-        // tanggal sampai 7 hari ke belakang; tanggal pesanan, nomor antrean, bayar, dan laporan ikut tanggal itu.
+        // tanggal sampai 30 hari ke belakang; tanggal pesanan, nomor antrean, bayar, dan laporan ikut tanggal itu.
         $backdate = $isPos ? self::backdate(is_array($raw) ? ($raw['orderDate'] ?? null) : null, $row->timezone) : null;
         if ($isPos) {
             if ($row->company_id !== $actor->company_id) {
@@ -774,7 +774,7 @@ final class OrderEngine
         return $map;
     }
 
-    /** Tanggal pesanan manual (Y-m-d): hari ini s.d. 7 hari lalu menurut zona outlet; null = hari ini. */
+    /** Tanggal pesanan manual (Y-m-d): hari ini s.d. 30 hari lalu menurut zona outlet; null = hari ini. */
     public static function backdate(mixed $value, string $timezone): ?string
     {
         if ($value === null || $value === '') {
@@ -782,8 +782,8 @@ final class OrderEngine
         }
         $today = CarbonImmutable::now($timezone)->startOfDay();
         $date = is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 ? CarbonImmutable::createFromFormat('!Y-m-d', $value, $timezone) : false;
-        if ($date === false || $date->format('Y-m-d') !== $value || $date->gt($today) || $date->lt($today->subDays(7))) {
-            throw new AccessException('invalid', 'Tanggal pesanan hanya boleh hari ini sampai 7 hari ke belakang.');
+        if ($date === false || $date->format('Y-m-d') !== $value || $date->gt($today) || $date->lt($today->subDays(30))) {
+            throw new AccessException('invalid', 'Tanggal pesanan hanya boleh hari ini sampai 30 hari ke belakang.');
         }
 
         return $date->eq($today) ? null : $value;

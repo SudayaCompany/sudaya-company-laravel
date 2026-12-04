@@ -361,9 +361,9 @@ class PaymentFlowTest extends LiveTestCase
         $this->freshSession();
         $tz = 'Asia/Jakarta';
         $twoDaysAgo = now($tz)->subDays(2)->toDateString();
-        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->subDays(8)->toDateString()]), '/7 hari/');
-        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->addDay()->toDateString()]), '/7 hari/');
-        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => '2026-02-30']), '/7 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->subDays(31)->toDateString()]), '/30 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => now($tz)->addDay()->toDateString()]), '/30 hari/');
+        $this->expectAccess('invalid', fn () => $this->order(overrides: ['orderDate' => '2026-02-30']), '/30 hari/');
 
         $created = $this->order(overrides: ['orderDate' => $twoDaysAgo]);
         $paid = $this->pay($created['orderId']);

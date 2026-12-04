@@ -374,7 +374,7 @@ function PosCart({
   const [locationNote, setLocationNote] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [notes, setNotes] = useState("");
-  // Pesanan lupa dicatat: tanggal mundur maks. 7 hari (dicek ulang server). Kosong = hari ini.
+  // Pesanan lupa dicatat: tanggal mundur maks. 30 hari (dicek ulang server). Kosong = hari ini.
   const [orderDate, setOrderDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -636,7 +636,7 @@ function PosCart({
               id="pos-order-date"
               type="date"
               value={orderDate || localDate(0)}
-              min={localDate(7)}
+              min={localDate(30)}
               max={localDate(0)}
               onChange={(e) => {
                 idempotencyKey.current = null;
