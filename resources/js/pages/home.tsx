@@ -1,5 +1,6 @@
 import { Deferred, Head, Link } from "@inertiajs/react";
 import {
+  ArrowRightIcon,
   ArrowUpRightIcon,
   BanknoteIcon,
   BellRingIcon,
@@ -43,7 +44,7 @@ type Site = {
 } | null;
 
 const STEPS = [
-  { icon: QrCodeIcon, title: "Scan QR atau ke kasir", body: "Scan QR di meja, atau pesan langsung ke kasir." },
+  { icon: QrCodeIcon, title: "Scan QR atau buka menu", body: "QR ada di meja. Bisa juga langsung dari HP lewat halaman menu." },
   { icon: ShoppingBagIcon, title: "Pilih & kirim pesanan", body: "Atur ukuran, gula, dan es. Total dihitung otomatis." },
   { icon: BanknoteIcon, title: "Bayar QRIS atau tunai", body: "QRIS dari HP, tunai di kasir, atau tunai saat pesanan diantar ke meja." },
   { icon: BellRingIcon, title: "Pesanan siap", body: "Status pesanan tampil di HP-mu dan berubah sendiri saat pesanan siap." },
@@ -55,6 +56,8 @@ const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as const;
 
 /** Halaman depan Sudaya Coffee: publik tanpa login. Konten program/kontak diatur di Admin → Konten situs. */
 export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
+  const orderHref = cafe ? `/order?outlet=${cafe.outlet.code}` : "/order";
+
   return (
     <div className="flex min-h-svh flex-1 flex-col bg-background">
       <Head title="Kopi yang tumbuh bersama petani" />
@@ -77,6 +80,9 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                 {label}
               </a>
             ))}
+            <Link href={orderHref} className={cn(buttonVariants({ size: "sm" }), CTA, "ml-1 h-10 px-4")}>
+              Pesan
+            </Link>
           </div>
         </nav>
       </div>
@@ -94,9 +100,12 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
               Kopi enak, <span className="text-brand italic">tumbuh bersama</span> petani
             </h1>
             <p className="max-w-xl text-lg leading-relaxed text-white/80">
-              Pesan lewat QR di meja atau langsung di kasir. Setiap cangkir ikut mendukung program pelatihan kopi dan pemberdayaan petani kopi Sudaya.
+              Pesan dari meja lewat QR atau langsung dari HP. Setiap cangkir ikut mendukung program pelatihan kopi dan pemberdayaan petani kopi Sudaya.
             </p>
             <div className="flex flex-wrap gap-3">
+              <Link href={orderHref} className={cn(buttonVariants({ size: "lg" }), CTA, "h-12 px-6 text-base")}>
+                Lihat menu & pesan <ArrowRightIcon />
+              </Link>
               <a
                 href="#sedekah"
                 className={cn(
@@ -141,7 +150,7 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
       <section id="menu" className="scroll-mt-20">
         <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
           <Deferred data="cafe" fallback={<MenuSkeleton />}>
-            <MenuSection cafe={cafe ?? null} />
+            <MenuSection cafe={cafe ?? null} orderHref={orderHref} />
           </Deferred>
         </div>
       </section>
@@ -155,6 +164,9 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                 <Visit cafe={cafe ?? null} />
               </Deferred>
             </div>
+            <Link href={orderHref} className={cn(buttonVariants({ size: "lg" }), CTA, "h-12 w-fit px-6 text-base")}>
+              Pesan sekarang <ArrowRightIcon />
+            </Link>
           </div>
         </div>
       </section>
@@ -437,7 +449,7 @@ function HeroGallery({ items }: { items: Featured[] | null }) {
   );
 }
 
-function MenuSection({ cafe }: { cafe: Cafe }) {
+function MenuSection({ cafe, orderHref }: { cafe: Cafe; orderHref: string }) {
   if (!cafe || cafe.featured.length === 0) {
     return (
       <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed p-10 text-center">
@@ -448,7 +460,11 @@ function MenuSection({ cafe }: { cafe: Cafe }) {
   }
   return (
     <>
-      <SectionTitle eyebrow="Menu" title="Pilihan dari menu kami" />
+      <SectionTitle eyebrow="Menu" title="Pilihan dari menu kami">
+        <Link href={orderHref} className={cn(buttonVariants({ variant: "outline" }), "h-11 w-fit rounded-full px-4")}>
+          Lihat semua {cafe.productCount} menu <ArrowRightIcon />
+        </Link>
+      </SectionTitle>
       {cafe.categories.length ? (
         <ul className="mt-6 flex flex-wrap gap-2" aria-label="Kategori menu">
           {cafe.categories.map((name) => (
@@ -461,14 +477,17 @@ function MenuSection({ cafe }: { cafe: Cafe }) {
       <ul className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         {cafe.featured.map((product) => (
           <li key={product.id}>
-            <div className="flex h-full flex-col overflow-hidden rounded-3xl border bg-card">
+            <Link
+              href={orderHref}
+              className="group flex h-full flex-col overflow-hidden rounded-3xl border bg-card transition-shadow duration-200 hover:shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
               <div className="relative aspect-[4/3] overflow-hidden bg-cream">
                 {product.imageUrl ? (
                   <img
                     src={product.imageUrl}
                     alt=""
                     loading="lazy"
-                    className="size-full object-cover"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 ) : (
                   <CoffeeIcon className="absolute inset-0 m-auto size-10 text-muted-foreground/40" aria-hidden />
@@ -485,7 +504,7 @@ function MenuSection({ cafe }: { cafe: Cafe }) {
                   {formatMenuPrice(product.price)}
                 </span>
               </div>
-            </div>
+            </Link>
           </li>
         ))}
       </ul>
