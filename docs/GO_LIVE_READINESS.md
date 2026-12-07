@@ -1,8 +1,32 @@
 # Kesiapan go-live Sudaya Coffee (Laravel)
 
-Diperbarui 18 November 2026 (ringkasan serah terima di bawah; tabel rinci per 5 November tetap sebagai riwayat). Status per butir: **PASS** (terbukti dengan test atau QA yang tercatat), **FAIL**, **BLOCKED** (menunggu keputusan atau pihak luar), **NOT TESTED**.
+Diperbarui 4 Desember 2026 (ringkasan terbaru paling atas; ringkasan lama dan tabel rinci per 5 November tetap sebagai riwayat). Status per butir: **PASS** (terbukti dengan test atau QA yang tercatat), **FAIL**, **BLOCKED** (menunggu keputusan atau pihak luar), **NOT TESTED**.
 
-**Kesimpulan:** belum siap production. Fitur transaksi tunai inti terbukti di lingkungan development (database dan Supabase dev). Hosting, database production, HTTPS, backup/restore, monitoring, data menu asli, perangkat outlet, dan UAT belum ada. Seluruh PASS di bawah adalah *Development Verified*, bukan bukti production.
+**Kesimpulan:** **sudah berjalan di production** di VPS sendiri (dikonfirmasi 4 Desember 2026). Kesimpulan "belum siap production" di ringkasan lama di bawah sudah tidak berlaku; butir BLOCKED/NOT TESTED di sana dibaca sebagai riwayat.
+
+## Ringkasan 4 Desember 2026: production
+
+Aplikasi sudah live di VPS (konfigurasi VPS dan database production 24 November). Perubahan sejak 24 November, semuanya sudah ada di branch `prod`:
+
+| Area | Perubahan | Tanggal |
+|---|---|---|
+| Pesanan | QR meja dan QR meja rapat; QR umum diperbarui; tanggal pesanan bisa diubah saat input data pesanan | 25 Nov – 1 Des |
+| Pesanan | Nomor HP **wajib** saat memesan (sebelumnya WhatsApp opsional) | 3 Des |
+| Pesanan | Perbaikan pesanan yang kedaluwarsa terlalu cepat; perbaikan invoice dan QR tidak dikenali | 25–30 Nov |
+| Pembayaran | QRIS **dinamis** (Apiqris, dengan webhook) menggantikan QRIS statis | 25–26 Nov |
+| Notifikasi | Pelanggan dikabari saat pesanan siap diambil; alarm pesanan baru diperbarui | 24 Nov |
+| Feedback | Feedback pelanggan + QR feedback | 26–27 Nov |
+| Absensi | Kamera absen, maksimal 1x absen per hari, penyesuaian halaman absen | 24 Nov – 3 Des |
+| Admin | Penambahan akun karyawan lewat link sekali pakai; perbaikan link undangan invalid dan session | 24–25 Nov |
+| Tampilan | Landing page, FAQ, menu, struk Sudaya, kompres gambar | 25 Nov – 3 Des |
+| CI | Link storage dibuat sebelum test live; config dirapikan untuk Pint | 25 Nov |
+
+| Butir | Status | Bukti / catatan |
+|---|---|---|
+| Unit + feature test | PASS | 4 Desember: 204 lulus, 1 dilewati, 1 error (`CatalogTest` upload file berbahaya: antivirus Windows menghapus file uji, masalah lama di mesin lokal, bukan bug aplikasi) |
+| Live + E2E regression setelah perubahan 24 Nov – 4 Des | NOT TESTED | Terakhir lengkap 23 November; ulangi di lingkungan non-production |
+| Restore backup ke database kosong (sungguhan, bukan pg_dump palsu) | NOT TESTED | Perlu dibuktikan di production sekali, ke database terpisah |
+| Secret yang pernah ter-commit (`encvvv/env`, commit `68749ad`, dihapus di `af39094`) | Perlu tindakan | File masih ada di riwayat git; ganti (rotate) semua secret di dalamnya jika belum |
 
 ## Ringkasan 23 November 2026: semua di satu VPS, tanpa Supabase
 

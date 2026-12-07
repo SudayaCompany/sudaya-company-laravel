@@ -639,7 +639,8 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
   const idempotencyKey = useRef<string | null>(null);
   // QR meja kantor: antar ke meja (gratis; tunai dibayar saat diantar) atau ambil sendiri di counter.
   const desk = cart.channel === "qr_table";
-  const types: OrderType[] = kiosk || desk ? ["dine_in", "takeaway"] : ["dine_in", "takeaway", "delivery"];
+  // Opsi antar (delivery) disembunyikan sementara dari pesanan publik.
+  const types: OrderType[] = ["dine_in", "takeaway"];
   const typeLabel = (t: OrderType) => (desk ? (t === "dine_in" ? "Antar ke meja" : "Ambil di counter") : ORDER_TYPE_LABELS[t]);
   const [payment, setPayment] = useState<"cash" | "qris">("cash");
   const total = cart.quote?.ok ? cart.quote.total : null;
