@@ -346,6 +346,15 @@ class AttendanceTest extends LiveTestCase
         $this->expectAccess('invalid', fn () => $employees->create($admin, [...$base, 'employeeCode' => 'QA-OUT', 'outletId' => static::$fixture['B']['outletId']], $this->audit()), '/Outlet tidak ditemukan/');
         $this->expectAccess('forbidden', fn () => $employees->create($this->actor('cashierA'), [...$base, 'employeeCode' => 'QA-KS2'], $this->audit()));
 
+        // Kode kosong → otomatis berurutan; kode bisa dikoreksi lewat ubah, kosong = tetap.
+        $auto = $employees->create($admin, [...$base, 'employeeCode' => ''], $this->audit());
+        $auto2 = $employees->create($admin, $base, $this->audit());
+        $this->assertSame(['K-001', 'K-002'], DB::table('employees')->whereIn('id', [$auto, $auto2])->orderBy('employee_code')->pluck('employee_code')->all());
+        $employees->update($admin, $auto, [...$base, 'employeeCode' => 'qa-fix', 'isActive' => true], $this->audit());
+        $employees->update($admin, $auto, [...$base, 'isActive' => true], $this->audit());
+        $this->assertSame('QA-FIX', DB::table('employees')->where('id', $auto)->value('employee_code'));
+        $this->expectAccess('conflict', fn () => $employees->update($admin, $auto2, [...$base, 'employeeCode' => 'QA-FIX', 'isActive' => true], $this->audit()), '/Kode karyawan sudah dipakai/');
+
         // Tautkan ke akun staf yang belum punya data karyawan, lalu nonaktifkan.
         $options = $employees->formOptions($admin, 'employee.edit', null);
         $this->assertContains(static::$fixture['loneA']['id'], array_column($options['accounts'], 'id'));

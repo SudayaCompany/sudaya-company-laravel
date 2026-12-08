@@ -144,7 +144,11 @@ class InventoryTest extends LiveTestCase
         $this->assertSame('low', collect($list['rows'])->firstWhere('id', $id)['status']);
         $this->assertSame(1, $list['counts']['low']);
         $this->assertSame('1.000 g', collect($list['rows'])->firstWhere('id', $id)['stock']);
-        $this->expectAccess('invalid', fn () => $this->inv()->updateItem($this->actor('adminA'), $id, ['sku' => 'BK-ARABIKA', 'name' => 'Biji kopi', 'kind' => 'raw_material', 'unit' => 'kg', 'isActive' => true], $this->audit()), '/Satuan tidak bisa diubah/');
+        // Koreksi satuan salah input: hanya label yang berganti, angka stok tetap.
+        $relabel = fn (string $unit) => $this->inv()->updateItem($this->actor('adminA'), $id, ['sku' => 'BK-ARABIKA', 'name' => 'Biji kopi arabika', 'kind' => 'raw_material', 'unit' => $unit, 'minimum' => '1500', 'isActive' => true], $this->audit());
+        $relabel('pcs');
+        $this->assertSame('1.000 pcs', collect($this->inv()->items($this->actor('ownerA'), $this->outlet(), [])['rows'])->firstWhere('id', $id)['stock']);
+        $relabel('g');
         $this->expectAccess('forbidden', fn () => $this->inv()->items($this->actor('cashierA'), $this->outlet(), []));
         $this->assertSame(['low' => 1], array_intersect_key($this->inv()->dashboard(static::$fixture['A']['id'], static::$fixture['A']['outletId'])['counts'], ['low' => 0]));
     }

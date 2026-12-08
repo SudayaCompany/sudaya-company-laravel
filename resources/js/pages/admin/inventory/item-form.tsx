@@ -120,8 +120,8 @@ export default function InventoryItemForm({ outlet, units, kinds, item, products
               <Field label="Kategori" htmlFor="item-category" hint="Opsional, mis. Kopi, Susu, Kemasan.">
                 <Input id="item-category" value={v.category} onChange={set("category")} maxLength={40} />
               </Field>
-              <Field label="Satuan stok" htmlFor="item-unit" hint={editing && item.hasMovements ? "Tidak bisa diubah setelah ada riwayat stok." : "Satuan terkecil yang dicatat, mis. g untuk kopi, pcs untuk cup."}>
-                <NativeSelect id="item-unit" className="w-full" value={v.unit} onChange={set("unit")} disabled={editing && item.hasMovements}>
+              <Field label="Satuan stok" htmlFor="item-unit" hint={editing && item.hasMovements ? "Untuk koreksi salah input. Angka stok & riwayat tidak dikonversi, hanya satuannya yang diganti." : "Satuan terkecil yang dicatat, mis. g untuk kopi, pcs untuk cup."}>
+                <NativeSelect id="item-unit" className="w-full" value={v.unit} onChange={set("unit")}>
                   {units.map((u) => (
                     <NativeSelectOption key={u.code} value={u.code}>
                       {u.label}

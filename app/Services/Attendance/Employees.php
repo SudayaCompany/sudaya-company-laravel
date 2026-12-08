@@ -125,6 +125,7 @@ final class Employees
         $this->assertLinkable($actor, $input['userId']);
 
         return $this->unique(fn () => DB::transaction(function () use ($actor, $input, $outlet, $context) {
+            $input['employeeCode'] ??= $this->nextCode($actor->company_id);
             $id = DB::table('employees')->insertGetId([
                 'company_id' => $actor->company_id,
                 'brand_id' => $outlet->brand_id,
@@ -163,9 +164,9 @@ final class Employees
         if (! $input['isActive'] && $current->is_active && DB::table('attendances')->where('employee_id', $current->id)->whereNull('check_out_at')->exists()) {
             throw new AccessException('conflict', 'Karyawan masih tercatat masuk. Tutup sesi absennya dulu (absen pulang atau koreksi).');
         }
-        $before = ['fullName' => $current->full_name, 'phone' => $current->phone, 'position' => $current->position, 'outletId' => $current->outlet_id,
+        $before = ['employeeCode' => $current->employee_code, 'fullName' => $current->full_name, 'phone' => $current->phone, 'position' => $current->position, 'outletId' => $current->outlet_id,
             'joinedAt' => $current->joined_at, 'userId' => $current->user_id, 'isActive' => (bool) $current->is_active];
-        $after = ['fullName' => $input['fullName'], 'phone' => $input['phone'], 'position' => $input['position'], 'outletId' => $outlet->id,
+        $after = ['employeeCode' => $input['employeeCode'] ?? $current->employee_code, 'fullName' => $input['fullName'], 'phone' => $input['phone'], 'position' => $input['position'], 'outletId' => $outlet->id,
             'joinedAt' => $input['joinedAt'], 'userId' => $input['userId'], 'isActive' => $input['isActive']];
         $changed = array_keys(array_filter($after, fn ($v, $k) => $before[$k] !== $v, ARRAY_FILTER_USE_BOTH));
         if ($changed === []) {
@@ -177,6 +178,7 @@ final class Employees
                 'brand_id' => $outlet->brand_id,
                 'outlet_id' => $outlet->id,
                 'user_id' => $input['userId'],
+                'employee_code' => $after['employeeCode'],
                 'full_name' => $input['fullName'],
                 'phone' => $input['phone'],
                 'position' => $input['position'],
@@ -216,6 +218,15 @@ final class Employees
         if ($other) {
             throw new AccessException('conflict', 'Akun ini sudah ditautkan ke karyawan lain.');
         }
+    }
+
+    /** Kode otomatis berikutnya: K-001, K-002, … (nomor terbesar yang sudah ada + 1). */
+    private function nextCode(string $companyId): string
+    {
+        $max = (int) DB::table('employees')->where('company_id', $companyId)->where('employee_code', '~', '^K-[0-9]+$')
+            ->max(DB::raw("cast(substr(employee_code, 3) as integer)"));
+
+        return 'K-'.str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
 
     /** Kode karyawan unik per company; akun hanya untuk satu karyawan. */

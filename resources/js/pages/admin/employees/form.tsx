@@ -76,8 +76,8 @@ export default function EmployeeForm({ employee, outlets, accounts, roles = [] }
         <CardContent>
           <form className="flex flex-col gap-5" onSubmit={submit}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Kode karyawan" htmlFor="employee-code" hint={editing ? "Kode tidak bisa diubah." : "Mis. SDY-001. Huruf, angka, titik, minus."}>
-                <Input id="employee-code" value={values.employeeCode} onChange={set("employeeCode")} disabled={editing} required maxLength={20} autoCapitalize="characters" />
+              <Field label="Kode karyawan" htmlFor="employee-code" hint={editing ? "Huruf, angka, titik, minus." : "Kosongkan untuk dibuat otomatis (K-001, K-002, …)."}>
+                <Input id="employee-code" value={values.employeeCode} onChange={set("employeeCode")} required={editing} maxLength={20} autoCapitalize="characters" placeholder={editing ? undefined : "Otomatis"} />
               </Field>
               <Field label="Nama lengkap" htmlFor="employee-name">
                 <Input id="employee-name" value={values.fullName} onChange={set("fullName")} required maxLength={80} />

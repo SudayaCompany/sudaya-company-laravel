@@ -108,13 +108,13 @@ final class AttendanceInput
             'joinedAt' => $joinedAt === '' ? null : $joinedAt,
             'userId' => $userId === null || $userId === '' ? null : strtolower($userId),
         ];
-        if ($create) {
-            $code = strtoupper($text($raw['employeeCode'] ?? null));
-            if (! preg_match('/^[A-Z0-9._-]{2,20}$/', $code)) {
-                self::fail('Kode karyawan 2–20 karakter: huruf, angka, titik, minus, atau garis bawah.');
-            }
-            $input['employeeCode'] = $code;
-        } else {
+        // Kode bisa dikoreksi kapan pun. Kosong = dibuat otomatis (baru) atau tetap (ubah).
+        $code = strtoupper($text($raw['employeeCode'] ?? null));
+        if ($code !== '' && ! preg_match('/^[A-Z0-9._-]{2,20}$/', $code)) {
+            self::fail('Kode karyawan 2–20 karakter: huruf, angka, titik, minus, atau garis bawah.');
+        }
+        $input['employeeCode'] = $code === '' ? null : $code;
+        if (! $create) {
             $input['isActive'] = CatalogInput::boolean($raw['isActive'] ?? true);
         }
 

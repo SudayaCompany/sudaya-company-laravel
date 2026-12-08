@@ -215,10 +215,8 @@ final class InventoryAdmin
         $item = $this->loadItem($actor, $itemId);
         $this->assertAt($actor, 'inventory.adjust', $item->outlet_id);
         $input = InventoryInput::item($raw, false, $item->unit);
-        $hasMovements = DB::table('inventory_transactions')->where('item_id', $item->id)->exists();
-        if ($input['unit'] !== $item->unit && $hasMovements) {
-            throw new AccessException('invalid', 'Satuan tidak bisa diubah setelah ada riwayat stok.');
-        }
+        // Satuan boleh dikoreksi kapan pun (salah input). Angka stok tersimpan tanpa satuan, jadi ini
+        // hanya mengganti label: riwayat & saldo tidak dikonversi (mis. 500 g → 500 pcs).
         $timezone = DB::table('outlets')->where('id', $item->outlet_id)->value('timezone');
         if ($input['expiryDate'] !== $item->expiry_date) {
             $this->assertNotExpired($input['expiryDate'], $timezone);
@@ -242,8 +240,8 @@ final class InventoryAdmin
             $this->audit->record([
                 'company_id' => $item->company_id, 'brand_id' => $item->brand_id, 'outlet_id' => $item->outlet_id, 'actor_id' => $actor->id,
                 'action' => 'inventory.item_updated', 'entity_type' => 'inventory_item', 'entity_id' => $item->id,
-                'before' => ['sku' => $item->sku, 'name' => $item->name, 'minimum' => $item->minimum_stock, 'purchasePrice' => $item->purchase_price, 'isActive' => (bool) $item->is_active],
-                'after' => ['sku' => $input['sku'], 'name' => $input['name'], 'minimum' => Qty::toDb($input['minimum']), 'purchasePrice' => $input['purchasePrice'], 'isActive' => $input['isActive'], 'linkedProducts' => count($productIds)],
+                'before' => ['sku' => $item->sku, 'name' => $item->name, 'unit' => $item->unit, 'minimum' => $item->minimum_stock, 'purchasePrice' => $item->purchase_price, 'isActive' => (bool) $item->is_active],
+                'after' => ['sku' => $input['sku'], 'name' => $input['name'], 'unit' => $input['unit'], 'minimum' => Qty::toDb($input['minimum']), 'purchasePrice' => $input['purchasePrice'], 'isActive' => $input['isActive'], 'linkedProducts' => count($productIds)],
             ], $context);
         }));
     }
