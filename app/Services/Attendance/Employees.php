@@ -224,7 +224,7 @@ final class Employees
     private function nextCode(string $companyId): string
     {
         $max = (int) DB::table('employees')->where('company_id', $companyId)->where('employee_code', '~', '^K-[0-9]+$')
-            ->max(DB::raw("cast(substr(employee_code, 3) as integer)"));
+            ->max(DB::raw('cast(substr(employee_code, 3) as integer)'));
 
         return 'K-'.str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
