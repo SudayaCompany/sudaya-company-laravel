@@ -182,6 +182,7 @@ final class InventoryAdmin
         $this->assertNotExpired($input['expiryDate'], $outlet->timezone);
 
         return $this->unique(fn () => DB::transaction(function () use ($actor, $outlet, $input, $opening, $productIds, $context) {
+            $input['sku'] ??= $this->nextSku($outlet->id);
             $id = DB::table('inventory_items')->insertGetId([
                 'company_id' => $actor->company_id,
                 'brand_id' => $outlet->brand_id,
@@ -215,6 +216,7 @@ final class InventoryAdmin
         $item = $this->loadItem($actor, $itemId);
         $this->assertAt($actor, 'inventory.adjust', $item->outlet_id);
         $input = InventoryInput::item($raw, false, $item->unit);
+        $input['sku'] ??= $item->sku;
         // Satuan boleh dikoreksi kapan pun (salah input). Angka stok tersimpan tanpa satuan, jadi ini
         // hanya mengganti label: riwayat & saldo tidak dikonversi (mis. 500 g → 500 pcs).
         $timezone = DB::table('outlets')->where('id', $item->outlet_id)->value('timezone');
@@ -244,6 +246,15 @@ final class InventoryAdmin
                 'after' => ['sku' => $input['sku'], 'name' => $input['name'], 'unit' => $input['unit'], 'minimum' => Qty::toDb($input['minimum']), 'purchasePrice' => $input['purchasePrice'], 'isActive' => $input['isActive'], 'linkedProducts' => count($productIds)],
             ], $context);
         }));
+    }
+
+    /** SKU otomatis berikutnya per outlet: ITM-001, ITM-002, … (nomor terbesar yang ada + 1). */
+    private function nextSku(string $outletId): string
+    {
+        $max = (int) DB::table('inventory_items')->where('outlet_id', $outletId)->where('sku', '~', '^ITM-[0-9]+$')
+            ->max(DB::raw('cast(substr(sku, 5) as integer)'));
+
+        return 'ITM-'.str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
 
     /** Tautan menu → item produk jadi di outlet ini (dipotong otomatis saat pesanan dibayar). */

@@ -149,6 +149,13 @@ class InventoryTest extends LiveTestCase
         $relabel('pcs');
         $this->assertSame('1.000 pcs', collect($this->inv()->items($this->actor('ownerA'), $this->outlet(), [])['rows'])->firstWhere('id', $id)['stock']);
         $relabel('g');
+
+        // SKU kosong → otomatis berurutan per outlet; kosong saat ubah = tetap.
+        $auto = $this->newItem('adminA', ['sku' => '', 'name' => 'Sedotan', 'kind' => 'packaging', 'unit' => 'pcs', 'openingStock' => '']);
+        $auto2 = $this->newItem('adminA', ['sku' => '', 'name' => 'Tisu', 'kind' => 'packaging', 'unit' => 'pcs', 'openingStock' => '']);
+        $this->assertSame(['ITM-001', 'ITM-002'], DB::table('inventory_items')->whereIn('id', [$auto, $auto2])->orderBy('sku')->pluck('sku')->all());
+        $this->inv()->updateItem($this->actor('adminA'), $auto, ['sku' => '', 'name' => 'Sedotan', 'kind' => 'packaging', 'unit' => 'pcs', 'isActive' => false], $this->audit());
+        $this->assertSame('ITM-001', DB::table('inventory_items')->where('id', $auto)->value('sku'));
         $this->expectAccess('forbidden', fn () => $this->inv()->items($this->actor('cashierA'), $this->outlet(), []));
         $this->assertSame(['low' => 1], array_intersect_key($this->inv()->dashboard(static::$fixture['A']['id'], static::$fixture['A']['outletId'])['counts'], ['low' => 0]));
     }

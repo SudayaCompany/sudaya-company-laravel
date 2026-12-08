@@ -1,16 +1,13 @@
 import { Head, router } from "@inertiajs/react";
-import { Loader2Icon, SaveIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Field, FormActions, FormError, FormSection, ToggleRow } from "@/components/form-layout";
 import { MoneyInput } from "@/components/money-input";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Switch } from "@/components/ui/switch";
 import { AdminLayout } from "@/layouts/admin-layout";
 import { useInlineFlashError } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
@@ -39,8 +36,8 @@ type Props = {
 };
 
 const KIND_HINT: Record<string, string> = {
-  raw_material: "Kopi, susu, gula, sirup, matcha. Dikurangi lewat stok keluar atau opname.",
-  finished_good: "Kopi botol, snack, merchandise. Bisa ditautkan ke menu: stok terpotong otomatis saat terjual.",
+  raw_material: "Kopi, susu, sirup. Berkurang lewat stok keluar atau opname.",
+  finished_good: "Kopi botol, snack. Bisa ditautkan ke menu agar terpotong otomatis saat terjual.",
   packaging: "Cup, sedotan, tisu, kantong.",
 };
 
@@ -82,138 +79,127 @@ export default function InventoryItemForm({ outlet, units, kinds, item, products
     else router.post("/admin/inventory/items", payload, options);
   }
 
+  const kindHint = KIND_HINT[v.kind];
+  const backHref = `/admin/inventory?outlet=${outlet.id}`;
+
   return (
-    <AdminLayout breadcrumbs={[{ label: "Stok", href: `/admin/inventory?outlet=${outlet.id}` }, { label: editing ? item.name : "Item baru" }]}>
+    <AdminLayout breadcrumbs={[{ label: "Stok", href: backHref }, { label: editing ? item.name : "Item baru" }]}>
       <Head title={editing ? `Ubah ${item.name}` : "Item stok baru"} />
-      <PageHeader title={editing ? "Ubah item stok" : "Item stok baru"} description={editing ? `${outlet.name} · stok sekarang ${item.stock}` : outlet.name} />
-      <form className="flex max-w-3xl flex-col gap-4" onSubmit={submit}>
-        <Card>
-          <CardContent className="flex flex-col gap-5">
-            <div className="flex flex-col gap-1.5">
-              <Label>Jenis item</Label>
-              <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Jenis item">
-                {Object.entries(kinds).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={v.kind === value}
-                    onClick={() => setV((s) => ({ ...s, kind: value }))}
-                    className={cn(
-                      "flex min-h-11 flex-col items-start gap-0.5 rounded-lg border p-3 text-left text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-                      v.kind === value ? "border-espresso bg-espresso text-espresso-foreground" : "hover:border-foreground",
-                    )}
-                  >
-                    <span className="font-medium">{label}</span>
-                    <span className={cn("text-xs", v.kind === value ? "text-espresso-foreground/75" : "text-muted-foreground")}>{KIND_HINT[value]}</span>
-                  </button>
+      <PageHeader title={editing ? item.name : "Item stok baru"} description={editing ? `${outlet.name} · stok sekarang ${item.stock}` : outlet.name} />
+      <form className="flex max-w-3xl flex-col gap-6" onSubmit={submit}>
+        <FormSection title="Item">
+          <div className="flex flex-col gap-1.5">
+            <Label id="item-kind-label">Jenis</Label>
+            <div className="inline-flex w-full rounded-lg border p-1 sm:w-fit" role="radiogroup" aria-labelledby="item-kind-label">
+              {Object.entries(kinds).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={v.kind === value}
+                  onClick={() => setV((s) => ({ ...s, kind: value }))}
+                  className={cn(
+                    "min-h-9 flex-1 rounded-md px-3 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:min-h-11 sm:flex-none",
+                    v.kind === value ? "bg-espresso text-espresso-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {kindHint ? <p className="text-xs text-muted-foreground">{kindHint}</p> : null}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Nama item" htmlFor="item-name">
+              <Input id="item-name" value={v.name} onChange={set("name")} required maxLength={80} placeholder="Biji kopi arabika" />
+            </Field>
+            <Field label="Kategori" htmlFor="item-category" optional>
+              <Input id="item-category" value={v.category} onChange={set("category")} maxLength={40} placeholder="Kopi, Susu, Kemasan" />
+            </Field>
+          </div>
+        </FormSection>
+
+        <FormSection title="Stok">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Satuan"
+              htmlFor="item-unit"
+              hint={editing && item.hasMovements && v.unit !== item.unit ? `Hanya label yang berganti: stok ${item.stock} jadi ${item.stock.replace(/\S+$/, v.unit)}.` : undefined}
+            >
+              <NativeSelect id="item-unit" className="w-full" value={v.unit} onChange={set("unit")}>
+                {units.map((u) => (
+                  <NativeSelectOption key={u.code} value={u.code}>
+                    {u.label}
+                  </NativeSelectOption>
                 ))}
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Nama item" htmlFor="item-name">
-                <Input id="item-name" value={v.name} onChange={set("name")} required maxLength={80} placeholder="mis. Biji kopi arabika" />
+              </NativeSelect>
+            </Field>
+            <Field label={`Batas menipis (${v.unit})`} htmlFor="item-minimum" optional>
+              <Input id="item-minimum" inputMode="decimal" value={v.minimum} onChange={set("minimum")} placeholder="0" />
+            </Field>
+            {editing ? null : (
+              <Field label={`Stok sekarang (${v.unit})`} htmlFor="item-opening" optional>
+                <Input id="item-opening" inputMode="decimal" value={v.openingStock} onChange={set("openingStock")} placeholder="0" />
               </Field>
-              <Field label="SKU / kode" htmlFor="item-sku" hint="Unik per outlet. Huruf, angka, titik, minus.">
-                <Input id="item-sku" value={v.sku} onChange={set("sku")} required maxLength={32} autoCapitalize="characters" placeholder="mis. BK-ARABIKA" />
-              </Field>
-              <Field label="Kategori" htmlFor="item-category" hint="Opsional, mis. Kopi, Susu, Kemasan.">
-                <Input id="item-category" value={v.category} onChange={set("category")} maxLength={40} />
-              </Field>
-              <Field label="Satuan stok" htmlFor="item-unit" hint={editing && item.hasMovements ? "Untuk koreksi salah input. Angka stok & riwayat tidak dikonversi, hanya satuannya yang diganti." : "Satuan terkecil yang dicatat, mis. g untuk kopi, pcs untuk cup."}>
-                <NativeSelect id="item-unit" className="w-full" value={v.unit} onChange={set("unit")}>
-                  {units.map((u) => (
-                    <NativeSelectOption key={u.code} value={u.code}>
-                      {u.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field label={`Stok minimum (${v.unit})`} htmlFor="item-minimum" hint="Di bawah ini status jadi Menipis.">
-                <Input id="item-minimum" inputMode="decimal" value={v.minimum} onChange={set("minimum")} placeholder="0" />
-              </Field>
-              <Field label={`Harga beli per ${v.unit}`} htmlFor="item-price" hint="Opsional. Diperbarui otomatis dari stok masuk pembelian.">
-                <MoneyInput id="item-price" value={v.purchasePrice} onValueChange={(value) => setV((s) => ({ ...s, purchasePrice: value }))} placeholder="0" />
-              </Field>
-              <Field label="Kedaluwarsa terdekat" htmlFor="item-expiry" hint="Opsional, untuk susu, sirup, dll.">
-                <Input id="item-expiry" type="date" value={v.expiryDate} onChange={set("expiryDate")} />
-              </Field>
-              {editing ? null : (
-                <Field label={`Saldo awal (${v.unit})`} htmlFor="item-opening" hint="Stok yang ada sekarang. Bisa diisi nanti lewat stok masuk.">
-                  <Input id="item-opening" inputMode="decimal" value={v.openingStock} onChange={set("openingStock")} placeholder="0" />
-                </Field>
-              )}
-            </div>
-            {editing ? (
-              <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border p-3">
-                <span className="flex flex-col">
-                  <span className="text-sm font-medium">Item aktif</span>
-                  <span className="text-xs text-muted-foreground">Item nonaktif tidak bisa dipakai untuk stok masuk/keluar dan menu tertautnya ditandai habis.</span>
-                </span>
-                <Switch checked={v.isActive} onCheckedChange={(checked) => setV((s) => ({ ...s, isActive: checked }))} aria-label="Item aktif" />
-              </label>
-            ) : null}
-          </CardContent>
-        </Card>
+            )}
+            <Field label="Kedaluwarsa terdekat" htmlFor="item-expiry" optional>
+              <Input id="item-expiry" type="date" value={v.expiryDate} onChange={set("expiryDate")} />
+            </Field>
+          </div>
+        </FormSection>
+
+        <FormSection title="Harga & kode">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={`Harga beli per ${v.unit}`} htmlFor="item-price" optional hint="Ikut diperbarui tiap stok masuk pembelian.">
+              <MoneyInput id="item-price" value={v.purchasePrice} onValueChange={(value) => setV((s) => ({ ...s, purchasePrice: value }))} placeholder="0" />
+            </Field>
+            <Field label="SKU" htmlFor="item-sku" optional={!editing}>
+              <Input id="item-sku" value={v.sku} onChange={set("sku")} required={editing} maxLength={32} autoCapitalize="characters" placeholder={editing ? undefined : "Otomatis, mis. ITM-001"} />
+            </Field>
+          </div>
+          {editing ? (
+            <ToggleRow
+              label="Item aktif"
+              description={v.isActive ? undefined : "Tidak bisa dipakai stok masuk/keluar, dan menu tertautnya tampil Habis."}
+              checked={v.isActive}
+              onChange={(checked) => setV((s) => ({ ...s, isActive: checked }))}
+            />
+          ) : null}
+        </FormSection>
 
         {v.kind === "finished_good" ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Menu yang memakai stok ini</CardTitle>
-              <CardDescription>Saat menu terpilih dibayar, stok item ini berkurang otomatis dan menu tampil Habis bila stok 0.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {products.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Belum ada menu di brand outlet ini.</p>
-              ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
-                  {products.map((p) => {
-                    const takenElsewhere = p.linkedItemId !== null && p.linkedItemId !== item?.id;
-                    return (
-                      <li key={p.id}>
-                        <label className={cn("flex min-h-11 items-center gap-3 rounded-lg border p-3 text-sm", takenElsewhere && "opacity-60")}>
-                          <Checkbox
-                            checked={v.productIds.includes(p.id)}
-                            disabled={takenElsewhere}
-                            onCheckedChange={(checked) => toggleProduct(p.id, checked === true)}
-                            aria-label={`Tautkan ${p.name}`}
-                          />
-                          <span className="flex flex-col">
-                            <span className="font-medium">{p.name}</span>
-                            {takenElsewhere ? <span className="text-xs text-muted-foreground">Sudah memakai stok {p.linkedItemName}</span> : null}
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+          <FormSection title="Menu yang memotong stok ini">
+            {products.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Belum ada menu di brand outlet ini.</p>
+            ) : (
+              <ul className="grid gap-x-4 sm:grid-cols-2">
+                {products.map((p) => {
+                  const takenElsewhere = p.linkedItemId !== null && p.linkedItemId !== item?.id;
+                  return (
+                    <li key={p.id}>
+                      <label className={cn("flex min-h-11 cursor-pointer items-center gap-3 text-sm", takenElsewhere && "cursor-not-allowed opacity-60")}>
+                        <Checkbox
+                          checked={v.productIds.includes(p.id)}
+                          disabled={takenElsewhere}
+                          onCheckedChange={(checked) => toggleProduct(p.id, checked === true)}
+                          aria-label={`Tautkan ${p.name}`}
+                        />
+                        <span>
+                          {p.name}
+                          {takenElsewhere ? <span className="text-muted-foreground"> · dipakai {p.linkedItemName}</span> : null}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </FormSection>
         ) : null}
 
-        {error ? (
-          <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-strong">
-            {error}
-          </p>
-        ) : null}
-        <div>
-          <Button type="submit" size="lg" disabled={pending}>
-            {pending ? <Loader2Icon className="animate-spin" aria-hidden /> : <SaveIcon aria-hidden />}
-            {editing ? "Simpan perubahan" : "Tambah item"}
-          </Button>
-        </div>
+        <FormError message={error} />
+        <FormActions submitLabel={editing ? "Simpan" : "Tambah item"} pending={pending} cancelHref={backHref} />
       </form>
     </AdminLayout>
-  );
-}
-
-function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-    </div>
   );
 }

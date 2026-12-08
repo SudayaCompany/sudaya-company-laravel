@@ -1,20 +1,20 @@
 import { Head, Link, router } from "@inertiajs/react";
-import { ImagePlusIcon, Loader2Icon, TagsIcon, Trash2Icon } from "lucide-react";
+import { ImagePlusIcon, TagsIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
+import { FormActions, FormError, ToggleRow } from "@/components/form-layout";
+import { MoneyInput } from "@/components/money-input";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminLayout } from "@/layouts/admin-layout";
 import { slugify } from "@/lib/catalog/slug";
 import { useInlineFlashError } from "@/lib/feedback";
-import { formatRupiah } from "@/lib/format";
 
 // Sama dengan server (MenuImages); di sini hanya untuk umpan balik cepat.
 // Server mengompres otomatis (WebP, sisi terpanjang 1200 px); batas unggah 15 MB.
@@ -43,11 +43,11 @@ type Props = {
 };
 
 export default function ProductFormPage({ brand, product, categories, modifierGroups }: Props) {
-  const title = product ? `Edit ${product.name}` : "Produk baru";
+  const title = product ? product.name : "Produk baru";
   return (
     <AdminLayout breadcrumbs={[{ label: "Menu", href: "/admin/products" }, { label: product ? "Edit produk" : "Produk baru" }]}>
       <Head title={product ? "Edit produk" : "Produk baru"} />
-      <PageHeader title={title} description={product ? "Perubahan harga tercatat di log aktivitas." : brand.name} />
+      <PageHeader title={title} description={product ? undefined : brand.name} />
       {categories.length === 0 ? (
         <div className="flex flex-col items-center gap-4">
           <EmptyState icon={TagsIcon} title="Belum ada kategori" description="Setiap produk wajib masuk satu kategori." className="w-full" />
@@ -109,8 +109,6 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
     setRemoveImage(true);
   }
 
-  const priceNumber = Number(price);
-
   return (
     <form
       // Isian form tetap ada bila validasi server gagal (preserveState).
@@ -135,11 +133,7 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
       <input type="hidden" name="isBestseller" value={isBestseller ? "true" : "false"} />
 
       <div className="flex flex-col gap-5">
-        {error ? (
-          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive-strong">
-            {error}
-          </p>
-        ) : null}
+        <FormError message={error} />
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="name">Nama produk</Label>
@@ -157,9 +151,11 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <details className="group order-last rounded-lg border px-3 py-2 open:pb-3">
+          <summary className="flex min-h-9 cursor-pointer items-center text-sm font-medium text-muted-foreground select-none group-open:text-foreground">Kode & alamat link</summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="slug">Slug</Label>
+            <Label htmlFor="slug">Alamat link (slug)</Label>
             <Input
               id="slug"
               name="slug"
@@ -171,13 +167,15 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
                 setSlugTouched(true);
               }}
             />
-            <p className="text-xs text-muted-foreground">Dibuat otomatis dari nama.</p>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="sku">SKU (opsional)</Label>
+            <Label htmlFor="sku">
+              SKU <span className="font-normal text-muted-foreground">opsional</span>
+            </Label>
             <Input id="sku" name="sku" defaultValue={product?.sku ?? ""} maxLength={32} className="font-mono text-xs uppercase" placeholder="CF-LATTE" />
           </div>
         </div>
+        </details>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
@@ -191,37 +189,26 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
             </NativeSelect>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="basePrice">Harga (Rp)</Label>
-            <Input
-              id="basePrice"
-              name="basePrice"
-              type="number"
-              inputMode="numeric"
-              step={1}
-              required
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className="tabular-nums"
-            />
-            <p className="text-xs text-muted-foreground">
-              {Number.isFinite(priceNumber) && price !== "" && priceNumber > 0
-                ? formatRupiah(priceNumber)
-                : price !== "" && priceNumber === 0
-                  ? "Rp0 = harga menyusul: menu tampil di menu pelanggan tetapi belum bisa dipesan."
-                  : "Harga dasar di semua outlet. Isi 0 bila harga belum ada (tampil “Harga menyusul”)."}
-            </p>
+            <Label htmlFor="basePrice">Harga</Label>
+            <input type="hidden" name="basePrice" value={price} />
+            <MoneyInput id="basePrice" value={price} onValueChange={setPrice} required placeholder="0" />
+            {price !== "" && Number(price) === 0 ? (
+              <p className="text-xs text-muted-foreground">Rp0 tampil “Harga menyusul” dan belum bisa dipesan.</p>
+            ) : null}
           </div>
         </div>
 
         <div className="flex flex-col gap-2">
-          <Label htmlFor="description">Deskripsi</Label>
+          <Label htmlFor="description">
+            Deskripsi <span className="font-normal text-muted-foreground">opsional</span>
+          </Label>
           <Textarea
             id="description"
             name="description"
             defaultValue={product?.description ?? ""}
             maxLength={1000}
             rows={3}
-            placeholder="Komposisi, rasa, atau catatan untuk customer."
+            placeholder="Komposisi atau rasa, tampil di menu pelanggan"
           />
         </div>
 
@@ -264,10 +251,15 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
             {preview ? (
               <img src={preview} alt="Preview foto menu" className="size-full object-cover" />
             ) : (
-              <div className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
                 <ImagePlusIcon className="size-8" aria-hidden />
-                <span className="text-xs">JPG, PNG, WebP · maks 15 MB · dikompres otomatis</span>
-              </div>
+                <span className="text-sm font-medium">Pilih foto</span>
+                <span className="text-xs">JPG, PNG, WebP · maks 15 MB</span>
+              </button>
             )}
           </div>
           <input
@@ -286,44 +278,27 @@ function ProductForm({ brandId, product, categories, modifierGroups }: Omit<Prop
               {imageError}
             </p>
           ) : null}
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" className="flex-1" onClick={() => fileInput.current?.click()}>
-              <ImagePlusIcon /> {preview ? "Ganti foto" : "Unggah foto"}
-            </Button>
-            {preview ? (
+          {preview ? (
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="flex-1" onClick={() => fileInput.current?.click()}>
+                Ganti foto
+              </Button>
               <Button type="button" variant="ghost" onClick={onRemoveImage} aria-label="Hapus foto">
                 <Trash2Icon />
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
 
-        <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-          <span>
-            <span className="font-medium">Aktif di menu</span>
-            <span className="block text-xs text-muted-foreground">Nonaktif = disembunyikan dari customer.</span>
-          </span>
-          <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Aktif di menu" />
-        </label>
-
-        <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-          <span>
-            <span className="font-medium">Bestseller</span>
-            <span className="block text-xs text-muted-foreground">Tampil label "Bestseller" di menu pelanggan.</span>
-          </span>
-          <Switch checked={isBestseller} onCheckedChange={setIsBestseller} aria-label="Tandai bestseller" />
-        </label>
-
-        <div className="flex gap-2">
-          <Link href="/admin/products" className={buttonVariants({ variant: "outline", className: "flex-1" })}>
-            Batal
-          </Link>
-          <Button type="submit" className="flex-1" disabled={pending}>
-            {pending ? <Loader2Icon className="animate-spin" /> : null}
-            {pending ? "Menyimpan…" : "Simpan"}
-          </Button>
+        <div className="flex flex-col divide-y">
+          <ToggleRow label="Tampil di menu pelanggan" description={isActive ? undefined : "Disembunyikan dari pelanggan."} checked={isActive} onChange={setIsActive} />
+          <ToggleRow label="Bestseller" checked={isBestseller} onChange={setIsBestseller} />
         </div>
       </aside>
+
+      <div className="lg:col-span-2">
+        <FormActions submitLabel={product ? "Simpan" : "Tambah produk"} pending={pending} cancelHref="/admin/products" />
+      </div>
     </form>
   );
 }

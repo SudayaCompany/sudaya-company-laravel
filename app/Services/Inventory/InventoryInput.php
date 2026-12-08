@@ -9,13 +9,14 @@ use App\Services\Catalog\CatalogInput;
 final class InventoryInput
 {
     /**
-     * @return array{sku: string, name: string, kind: string, category: ?string, unit: string, minimum: int, purchasePrice: ?string, expiryDate: ?string, isActive: bool}
+     * @return array{sku: ?string, name: string, kind: string, category: ?string, unit: string, minimum: int, purchasePrice: ?string, expiryDate: ?string, isActive: bool}
      */
     public static function item(array $raw, bool $create, ?string $currentUnit = null): array
     {
         $text = fn ($v) => is_string($v) ? trim($v) : '';
+        // Kosong = dibuat otomatis (baru) atau tetap (ubah).
         $sku = strtoupper($text($raw['sku'] ?? null));
-        if (! preg_match('/^[A-Z0-9._-]{2,32}$/', $sku)) {
+        if ($sku !== '' && ! preg_match('/^[A-Z0-9._-]{2,32}$/', $sku)) {
             self::fail('SKU 2–32 karakter: huruf, angka, titik, minus, atau garis bawah.');
         }
         $name = $text($raw['name'] ?? null);
@@ -38,7 +39,7 @@ final class InventoryInput
         $minimum = $minimumText === '' || preg_match('/^0+([.,]0+)?$/', $minimumText) ? 0 : Qty::parse($minimumText, $unit, $unit);
 
         return [
-            'sku' => $sku,
+            'sku' => $sku === '' ? null : $sku,
             'name' => $name,
             'kind' => $kind,
             'category' => $category === '' ? null : $category,
