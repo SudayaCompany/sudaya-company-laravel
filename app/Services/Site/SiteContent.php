@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Konten halaman publik per brand (permintaan owner 11 November 2026): tentang Sudaya, dua program
- * (pelatihan kopi, pemberdayaan petani kopi), info pelatihan, tautan sedekah ke Sahabat Berbagi,
+ * Konten halaman publik per brand (permintaan owner 11 November 2026): tentang Sudaya, daftar program
+ * (bisa ditambah/dihapus/dinonaktifkan, masing-masing dengan tautan sendiri; 8 Desember 2026), info pelatihan, tautan sedekah ke Sahabat Berbagi,
  * dan kontak footer. Disimpan di brands.site_content; diubah Super Admin (settings.manage).
  *
  * Teks bawaan sengaja umum: tidak ada angka, tanggal, atau klaim yang belum diberikan owner.
@@ -24,11 +24,13 @@ final class SiteContent
 {
     public const MAX_TRAININGS = 12;
 
+    public const MAX_PROGRAMS = 8;
+
     public const DEFAULTS = [
         'about' => 'Sudaya Coffee adalah kedai kopi yang tumbuh bersama petani kopi. Selain menyajikan kopi, Sudaya menjalankan program pelatihan kopi dan pemberdayaan petani kopi, serta mengajak siapa pun ikut berbagi untuk petani lewat Sahabat Berbagi.',
         'programs' => [
-            ['title' => 'Pelatihan Kopi', 'body' => 'Kelas seputar kopi untuk umum dan calon barista: mengenal biji kopi, teknik seduh, hingga dasar pelayanan di kedai. Jadwal terbaru ada di Info pelatihan.'],
-            ['title' => 'Pemberdayaan Petani Kopi', 'body' => 'Pendampingan petani kopi agar panen dan pengolahan kopinya makin baik dan bernilai, sehingga kopi yang Anda nikmati ikut menyejahterakan petaninya.'],
+            ['title' => 'Pelatihan Kopi', 'body' => 'Kelas seputar kopi untuk umum dan calon barista: mengenal biji kopi, teknik seduh, hingga dasar pelayanan di kedai. Jadwal terbaru ada di Info pelatihan.', 'url' => null, 'active' => true],
+            ['title' => 'Pemberdayaan Petani Kopi', 'body' => 'Pendampingan petani kopi agar panen dan pengolahan kopinya makin baik dan bernilai, sehingga kopi yang Anda nikmati ikut menyejahterakan petaninya.', 'url' => null, 'active' => true],
         ],
         'donationUrl' => 'https://sahabatberbagi.org/s/dukung-petani-wojv?ref=sudaya',
         'whatsapp' => null,
@@ -80,6 +82,8 @@ final class SiteContent
 
         return [
             ...$content,
+            // Program nonaktif tetap tersimpan untuk admin, tapi tidak tampil di halaman publik.
+            'programs' => array_values(array_filter($content['programs'], fn ($p) => $p['active'])),
             'links' => [
                 'whatsapp' => $content['whatsapp'] === null ? null : 'https://wa.me/'.$content['whatsapp'],
                 'instagram' => $content['instagram'] === null ? null : 'https://instagram.com/'.$content['instagram'],
@@ -93,9 +97,16 @@ final class SiteContent
     public static function merge(array $stored): array
     {
         $content = [...self::DEFAULTS, ...array_intersect_key($stored, self::DEFAULTS)];
-        if (! is_array($content['programs']) || count($content['programs']) !== 2) {
+        if (! is_array($content['programs'])) {
             $content['programs'] = self::DEFAULTS['programs'];
         }
+        // Data lama (sebelum ada tautan/status per program) dianggap aktif tanpa tautan.
+        $content['programs'] = array_values(array_map(fn ($p) => [
+            'title' => (string) ($p['title'] ?? ''),
+            'body' => (string) ($p['body'] ?? ''),
+            'url' => is_string($p['url'] ?? null) ? $p['url'] : null,
+            'active' => (bool) ($p['active'] ?? true),
+        ], array_filter($content['programs'], 'is_array')));
         if (! is_array($content['trainings'])) {
             $content['trainings'] = [];
         }
@@ -143,8 +154,11 @@ final class SiteContent
     public static function validate(array $raw): array
     {
         $programs = $raw['programs'] ?? null;
-        if (! is_array($programs) || count($programs) !== 2) {
-            self::fail('Isi kedua program.');
+        if (! is_array($programs)) {
+            self::fail('Data program tidak valid.');
+        }
+        if (count($programs) > self::MAX_PROGRAMS) {
+            self::fail('Maksimal '.self::MAX_PROGRAMS.' program.');
         }
         $trainings = $raw['trainings'] ?? [];
         if (! is_array($trainings)) {
@@ -159,7 +173,9 @@ final class SiteContent
             'programs' => array_map(fn ($p, $i) => [
                 'title' => self::text(is_array($p) ? ($p['title'] ?? null) : null, 'Judul program '.($i + 1), 60, required: true),
                 'body' => self::text(is_array($p) ? ($p['body'] ?? null) : null, 'Penjelasan program '.($i + 1), 500, required: true),
-            ], array_values($programs), [0, 1]),
+                'url' => self::url(is_array($p) ? ($p['url'] ?? null) : null, 'Tautan program '.($i + 1)),
+                'active' => ! is_array($p) || ! array_key_exists('active', $p) || filter_var($p['active'], FILTER_VALIDATE_BOOL),
+            ], array_values($programs), array_keys(array_values($programs))),
             'donationUrl' => self::url($raw['donationUrl'] ?? null, 'Tautan sedekah'),
             'whatsapp' => self::whatsapp($raw['whatsapp'] ?? null),
             'instagram' => self::instagram($raw['instagram'] ?? null),
