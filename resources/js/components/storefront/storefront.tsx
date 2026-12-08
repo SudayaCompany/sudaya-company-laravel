@@ -693,7 +693,6 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
           department: umum ? undefined : (division ?? text("department")),
           deliveryAddress: type === "delivery" ? text("deliveryAddress") : undefined,
           notes: text("notes"),
-          customRequest: text("customRequest"),
           // Meja rapat: metode dipilih saat bayar setelah rapat; server tidak memakainya untuk antrean.
           paymentMethod: meetingBill ? "cash" : payment,
           lines: cart.lines.map((l) => ({ productId: l.productId, modifierIds: l.modifierIds, quantity: l.quantity, notes: l.notes ?? undefined })),
@@ -863,14 +862,6 @@ function CheckoutForm({ onBack, onPlaced }: { onBack: () => void; onPlaced: (res
             Catatan pesanan <span className="text-xs font-normal text-muted-foreground">(opsional)</span>
           </Label>
           <Textarea id="notes" name="notes" maxLength={300} rows={2} />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="customRequest">
-            Pesan menu di luar daftar <span className="text-xs font-normal text-muted-foreground">(opsional)</span>
-          </Label>
-          <Textarea id="customRequest" name="customRequest" maxLength={200} rows={2} placeholder="mis. Matcha latte oat milk 1 gelas" />
-          <p className="text-xs text-muted-foreground">Dibuat bila bahannya ada. Harganya diisi kasir dulu; bayar setelah total final muncul di halaman status pesanan.</p>
         </div>
 
         {meetingBill ? (
