@@ -215,6 +215,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             // Konten halaman publik: tentang, program, pelatihan, sedekah, kontak (11 November 2026).
             Route::get('/site', [SiteContentController::class, 'edit']);
             Route::post('/site', [SiteContentController::class, 'update']);
+            Route::post('/site/photo', [SiteContentController::class, 'photo']);
             Route::get('/outlets', [OutletController::class, 'index']);
             Route::get('/outlets/{outlet}', [OutletController::class, 'edit']);
             Route::get('/outlets/{outlet}/qr', [OutletController::class, 'qr']);

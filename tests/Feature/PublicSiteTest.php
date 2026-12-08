@@ -35,5 +35,6 @@ class PublicSiteTest extends TestCase
     {
         $this->get('/admin/site')->assertRedirect('/login?next=%2Fadmin%2Fsite');
         $this->post('/admin/site', ['about' => 'x'])->assertRedirectContains('/login');
+        $this->post('/admin/site/photo')->assertRedirectContains('/login');
     }
 }

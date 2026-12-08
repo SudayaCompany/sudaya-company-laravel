@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Services\Audit\AuditContext;
 use App\Services\Site\SiteContent;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -21,9 +22,15 @@ class SiteContentController
 
     public function update(Request $request): RedirectResponse
     {
-        $this->site->update($request->user(), $request->only(['about', 'programs', 'donationUrl', 'whatsapp', 'instagram', 'youtube', 'email', 'trainings']), AuditContext::fromRequest($request));
+        $this->site->update($request->user(), $request->only(['about', 'programs', 'donationUrl', 'whatsapp', 'instagram', 'youtube', 'shopee', 'tiktok', 'email', 'trainings']), AuditContext::fromRequest($request));
         Inertia::flash('success', 'Konten situs disimpan dan langsung tampil di halaman depan.');
 
         return back();
+    }
+
+    /** Unggah foto pelatihan; dipanggil fetch dari form, path dikirim lagi saat Simpan. */
+    public function photo(Request $request): JsonResponse
+    {
+        return response()->json(['ok' => true, ...$this->site->uploadPhoto($request->user(), $request->file('photo'))]);
     }
 }

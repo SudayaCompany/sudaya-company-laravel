@@ -6,6 +6,8 @@ use App\Exceptions\AccessException;
 use App\Models\User;
 use App\Services\Audit\AuditContext;
 use App\Services\Audit\AuditLogger;
+use App\Services\Catalog\MenuImages;
+use App\Services\Catalog\MenuImageStorage;
 use App\Services\Seed\InitialData;
 use App\Support\Access\AccessScope;
 use Illuminate\Support\Facades\Cache;
@@ -37,6 +39,9 @@ final class SiteContent
         // Akun resmi (permintaan owner 1 Desember 2026); admin tetap bisa mengubah di Konten situs.
         'instagram' => 'sudayacoffee',
         'youtube' => 'ZakatSukses',
+        // Toko online (permintaan owner 8 Desember 2026); tautan lengkap, bisa diubah di Konten situs.
+        'shopee' => 'https://shopee.co.id/universal-link/now-food/shop/21930948?deep_and_deferred=1&shareChannel=copy_link',
+        'tiktok' => 'https://vt.tiktok.com/ZS95CMydTN4aD-yq0zf/?poisharing=Sudaya-Coffee',
         'email' => null,
         'trainings' => [],
     ];
@@ -44,7 +49,10 @@ final class SiteContent
     /** Ringkasan "tentang" untuk meta deskripsi/pratinjau tautan; dibersihkan saat konten diubah. */
     public const SUMMARY_CACHE_KEY = 'site:summary';
 
-    public function __construct(private AuditLogger $audit) {}
+    /** Foto pelatihan: path di bucket menu-images (company/brand/uuid.ext) hasil uploadPhoto. */
+    private const PHOTO_PATH = '#^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\.(webp|jpg|png)$#';
+
+    public function __construct(private AuditLogger $audit, private MenuImageStorage $storage) {}
 
     /**
      * Teks "tentang" brand utama untuk meta halaman publik. Di-cache 10 menit; bila database
@@ -82,8 +90,9 @@ final class SiteContent
 
         return [
             ...$content,
-            // Program nonaktif tetap tersimpan untuk admin, tapi tidak tampil di halaman publik.
+            // Program/pelatihan nonaktif tetap tersimpan untuk admin, tapi tidak tampil di halaman publik.
             'programs' => array_values(array_filter($content['programs'], fn ($p) => $p['active'])),
+            'trainings' => array_values(array_filter($content['trainings'], fn ($t) => $t['active'])),
             'links' => [
                 'whatsapp' => $content['whatsapp'] === null ? null : 'https://wa.me/'.$content['whatsapp'],
                 'instagram' => $content['instagram'] === null ? null : 'https://instagram.com/'.$content['instagram'],
@@ -110,6 +119,17 @@ final class SiteContent
         if (! is_array($content['trainings'])) {
             $content['trainings'] = [];
         }
+        // Data lama (sebelum ada foto/status) dianggap tampil tanpa foto.
+        $content['trainings'] = array_values(array_map(fn ($t) => [
+            'title' => (string) ($t['title'] ?? ''),
+            'schedule' => is_string($t['schedule'] ?? null) ? $t['schedule'] : null,
+            'location' => is_string($t['location'] ?? null) ? $t['location'] : null,
+            'description' => is_string($t['description'] ?? null) ? $t['description'] : null,
+            'url' => is_string($t['url'] ?? null) ? $t['url'] : null,
+            'image' => is_string($t['image'] ?? null) ? $t['image'] : null,
+            'imageUrl' => MenuImages::url(is_string($t['image'] ?? null) ? $t['image'] : null),
+            'active' => (bool) ($t['active'] ?? true),
+        ], array_filter($content['trainings'], 'is_array')));
 
         return $content;
     }
@@ -180,6 +200,8 @@ final class SiteContent
             'whatsapp' => self::whatsapp($raw['whatsapp'] ?? null),
             'instagram' => self::instagram($raw['instagram'] ?? null),
             'youtube' => self::youtube($raw['youtube'] ?? null),
+            'shopee' => self::url($raw['shopee'] ?? null, 'Tautan Shopee'),
+            'tiktok' => self::url($raw['tiktok'] ?? null, 'Tautan TikTok'),
             'email' => self::email($raw['email'] ?? null),
             'trainings' => array_map(fn ($t, $i) => [
                 'title' => self::text(is_array($t) ? ($t['title'] ?? null) : null, 'Judul pelatihan '.($i + 1), 100, required: true),
@@ -187,8 +209,40 @@ final class SiteContent
                 'location' => self::text(is_array($t) ? ($t['location'] ?? null) : null, 'Lokasi pelatihan '.($i + 1), 120),
                 'description' => self::text(is_array($t) ? ($t['description'] ?? null) : null, 'Keterangan pelatihan '.($i + 1), 500),
                 'url' => self::url(is_array($t) ? ($t['url'] ?? null) : null, 'Tautan daftar pelatihan '.($i + 1)),
+                'image' => self::photoPath(is_array($t) ? ($t['image'] ?? null) : null, 'Foto pelatihan '.($i + 1)),
+                'active' => ! is_array($t) || ! array_key_exists('active', $t) || filter_var($t['active'], FILTER_VALIDATE_BOOL),
             ], array_values($trainings), array_keys(array_values($trainings))),
         ];
+    }
+
+    /**
+     * Unggah foto pelatihan (dikompres seperti foto menu). Path dikembalikan ke form, lalu baru
+     * tersimpan saat admin menekan Simpan.
+     * shortcut: foto yang diganti/dihapus atau tidak jadi disimpan tidak dihapus dari disk; tambah
+     * pembersihan bila folder menu-images mulai besar.
+     *
+     * @return array{path: string, url: string}
+     */
+    public function uploadPhoto(User $actor, mixed $file): array
+    {
+        $brand = $this->brand($actor);
+        $image = MenuImages::readProductPhoto($file) ?? self::fail('Pilih foto dulu.');
+        $path = MenuImages::path($actor->company_id, $brand->id, $image['ext']);
+        $this->storage->upload($path, $image['bytes'], $image['contentType']);
+
+        return ['path' => $path, 'url' => (string) MenuImages::url($path)];
+    }
+
+    private static function photoPath(mixed $value, string $label): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (! is_string($value) || ! preg_match(self::PHOTO_PATH, $value)) {
+            self::fail("{$label} tidak valid. Unggah ulang fotonya.");
+        }
+
+        return $value;
     }
 
     /** Nomor WhatsApp → format internasional tanpa +, mis. 0812-3456-789 → 628123456789. */

@@ -44,6 +44,7 @@ type Training = {
     location: string | null;
     description: string | null;
     url: string | null;
+    imageUrl: string | null;
 };
 type Site = {
     about: string;
@@ -52,6 +53,8 @@ type Site = {
     whatsapp: string | null;
     instagram: string | null;
     youtube: string | null;
+    shopee: string | null;
+    tiktok: string | null;
     email: string | null;
     trainings: Training[];
     links: {
@@ -466,8 +469,16 @@ function SiteSections({ site }: { site: Site }) {
                             {site.trainings.map((training, index) => (
                                 <li
                                     key={`${training.title}-${index}`}
-                                    className="flex flex-col gap-3 rounded-3xl border bg-card p-6"
+                                    className="flex flex-col gap-3 overflow-hidden rounded-3xl border bg-card p-6"
                                 >
+                                    {training.imageUrl ? (
+                                        <img
+                                            src={training.imageUrl}
+                                            alt=""
+                                            loading="lazy"
+                                            className="-mx-6 -mt-6 mb-1 aspect-[4/3] w-[calc(100%+3rem)] max-w-none object-cover"
+                                        />
+                                    ) : null}
                                     <h3 className="text-lg leading-snug font-semibold">
                                         {training.title}
                                     </h3>
@@ -623,6 +634,15 @@ function InstagramGlyph({ className }: { className?: string }) {
     );
 }
 
+function TiktokGlyph({ className }: { className?: string }) {
+    return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+            <path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5" />
+            <path d="M14 3c.4 2.6 2.2 4.4 5 4.7" />
+        </svg>
+    );
+}
+
 function YoutubeGlyph({ className }: { className?: string }) {
     return (
         <svg
@@ -667,6 +687,22 @@ function FooterShell({ site }: { site: Site }) {
                         href: site.links.youtube,
                         label: `YouTube @${site.youtube}`,
                         icon: <YoutubeGlyph className="size-4" />,
+                        external: true,
+                    }
+                  : null,
+              site.shopee
+                  ? {
+                        href: site.shopee,
+                        label: "Pesan di ShopeeFood",
+                        icon: <ShoppingBagIcon className="size-4" aria-hidden />,
+                        external: true,
+                    }
+                  : null,
+              site.tiktok
+                  ? {
+                        href: site.tiktok,
+                        label: "TikTok Sudaya Coffee",
+                        icon: <TiktokGlyph className="size-4" />,
                         external: true,
                     }
                   : null,
