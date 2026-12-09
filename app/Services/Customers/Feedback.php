@@ -61,6 +61,28 @@ final class Feedback
         ]);
     }
 
+    /**
+     * Ringkasan rating yang aman ditampilkan di halaman publik.
+     *
+     * @return array{count: int, average: float|null}
+     */
+    public function publicSummary(string $outletId): array
+    {
+        $ratings = DB::table('orders')
+            ->where('outlet_id', $outletId)
+            ->whereNotNull('feedback_rating')
+            ->select('feedback_rating as rating')
+            ->unionAll(DB::table('outlet_feedback')->where('outlet_id', $outletId)->select('rating'));
+        $summary = DB::query()->fromSub($ratings, 'feedback')
+            ->selectRaw('count(*) as count, avg(rating) as average')
+            ->first();
+
+        return [
+            'count' => (int) $summary->count,
+            'average' => $summary->average === null ? null : round((float) $summary->average, 1),
+        ];
+    }
+
     /** Rata-rata + sebaran bintang semua ulasan outlet, dan 100 ulasan terbaru dari kedua pintu. */
     public function list(User $actor, array $outlet): array
     {

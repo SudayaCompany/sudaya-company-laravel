@@ -35,6 +35,7 @@ class HttpHardeningTest extends TestCase
             $this->assertStringContainsString('camera=(self), geolocation=(self)', $response->headers->get('Permissions-Policy'));
             $csp = $response->headers->get('Content-Security-Policy');
             $this->assertStringContainsString("frame-ancestors 'none'", $csp);
+            $this->assertStringContainsString('frame-src https://maps.google.com https://www.google.com', $csp);
             $this->assertMatchesRegularExpression("/script-src 'self' 'nonce-[A-Za-z0-9]{32}'/", $csp);
             $this->assertStringNotContainsString("'unsafe-eval'", $csp);
         }

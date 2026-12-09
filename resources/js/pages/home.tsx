@@ -12,6 +12,7 @@ import {
     MessageCircleIcon,
     QrCodeIcon,
     ShoppingBagIcon,
+    StarIcon,
     SproutIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -27,8 +28,15 @@ type Featured = {
     imageUrl: string | null;
 };
 type Cafe = {
-    outlet: { code: string; name: string; address: string | null };
+    outlet: {
+        code: string;
+        name: string;
+        address: string | null;
+        latitude: number | null;
+        longitude: number | null;
+    };
     featured: Featured[];
+    feedback: { count: number; average: number | null };
 } | null;
 type Training = {
     title: string;
@@ -258,32 +266,49 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                 </div>
             </section>
 
+            <Deferred
+                data="cafe"
+                fallback={<ReviewSection cafe={null} />}
+            >
+                <ReviewSection cafe={cafe ?? null} />
+            </Deferred>
+
             <section id="lokasi" className="scroll-mt-20 bg-cream">
                 <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-                    <div className="grid items-center gap-8 rounded-[2rem] bg-espresso p-8 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
-                        <div className="flex flex-col gap-3">
-                            <p className="text-sm font-medium text-leaf">
-                                Kunjungi kami
-                            </p>
-                            <Deferred
-                                data="cafe"
-                                fallback={
-                                    <Skeleton className="h-10 w-64 bg-white/10" />
-                                }
+                    <div className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr]">
+                        <div className="flex flex-col items-start gap-6 rounded-[2rem] bg-espresso p-8 text-white sm:p-12">
+                            <div className="flex flex-col gap-3">
+                                <p className="text-sm font-medium text-leaf">
+                                    Kunjungi kami
+                                </p>
+                                <Deferred
+                                    data="cafe"
+                                    fallback={
+                                        <Skeleton className="h-10 w-64 bg-white/10" />
+                                    }
+                                >
+                                    <Visit cafe={cafe ?? null} />
+                                </Deferred>
+                            </div>
+                            <Link
+                                href={orderHref}
+                                className={cn(
+                                    buttonVariants({ size: "lg" }),
+                                    CTA,
+                                    "h-12 w-fit px-6 text-base",
+                                )}
                             >
-                                <Visit cafe={cafe ?? null} />
-                            </Deferred>
+                                Pesan sekarang <ArrowRightIcon />
+                            </Link>
                         </div>
-                        <Link
-                            href={orderHref}
-                            className={cn(
-                                buttonVariants({ size: "lg" }),
-                                CTA,
-                                "h-12 w-fit px-6 text-base",
-                            )}
+                        <Deferred
+                            data="cafe"
+                            fallback={
+                                <Skeleton className="min-h-72 rounded-[2rem]" />
+                            }
                         >
-                            Pesan sekarang <ArrowRightIcon />
-                        </Link>
+                            <MapPanel cafe={cafe ?? null} />
+                        </Deferred>
                     </div>
                 </div>
             </section>
@@ -291,6 +316,121 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
             <Deferred data="site" fallback={<FooterShell site={null} />}>
                 <FooterShell site={site ?? null} />
             </Deferred>
+        </div>
+    );
+}
+
+function ReviewSection({ cafe }: { cafe: Cafe }) {
+    const average = cafe?.feedback.average ?? null;
+    const reviewHref = cafe
+        ? `/feedback?outlet=${encodeURIComponent(cafe.outlet.code)}`
+        : null;
+
+    return (
+        <section id="ulasan" className="scroll-mt-20 bg-background">
+            <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+                <SectionTitle
+                    eyebrow="Ulasan pelanggan"
+                    title="Ulasan pelanggan Sudaya"
+                />
+                <div className="mt-8 flex flex-col items-start gap-6 rounded-[2rem] border bg-card p-8 sm:flex-row sm:items-center sm:justify-between sm:p-10">
+                    <div>
+                        <div className="flex items-center gap-3">
+                            <p className="font-display text-4xl font-semibold tracking-tight">
+                                {average === null
+                                    ? "–"
+                                    : average.toLocaleString("id-ID")}
+                                <span className="ml-1 text-lg text-muted-foreground">
+                                    / 5
+                                </span>
+                            </p>
+                            <p
+                                className="flex gap-0.5 text-brand"
+                                aria-label={
+                                    average === null
+                                        ? "Belum ada rating"
+                                        : `Rata-rata ${average} dari 5 bintang`
+                                }
+                            >
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                    <StarIcon
+                                        key={star}
+                                        aria-hidden
+                                        className={cn(
+                                            "size-5",
+                                            average !== null && average >= star
+                                                ? "fill-current"
+                                                : "text-muted-foreground/30",
+                                        )}
+                                    />
+                                ))}
+                            </p>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            {cafe
+                                ? `${cafe.feedback.count.toLocaleString("id-ID")} ulasan pelanggan`
+                                : "Ulasan pelanggan Sudaya Coffee"}
+                        </p>
+                    </div>
+                    {reviewHref ? (
+                        <a
+                            href={reviewHref}
+                            className={cn(
+                                buttonVariants({ size: "lg" }),
+                                CTA,
+                                "h-12 px-6 text-base",
+                            )}
+                        >
+                            <StarIcon aria-hidden />
+                            Beri ulasan
+                        </a>
+                    ) : null}
+                </div>
+            </div>
+        </section>
+    );
+}
+
+function MapPanel({ cafe }: { cafe: Cafe }) {
+    const latitude = cafe?.outlet.latitude;
+    const longitude = cafe?.outlet.longitude;
+    const coordinates =
+        latitude !== null &&
+        latitude !== undefined &&
+        longitude !== null &&
+        longitude !== undefined
+            ? `${latitude},${longitude}`
+            : null;
+    const query =
+        coordinates ??
+        [cafe?.outlet.name ?? "Sudaya Coffee", cafe?.outlet.address]
+            .filter(Boolean)
+            .join(" ");
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    const embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(query)}&output=embed`;
+
+    return (
+        <div className="overflow-hidden rounded-[2rem] border bg-card">
+            <iframe
+                title={`Peta ${cafe?.outlet.name ?? "Sudaya Coffee"}`}
+                src={embedUrl}
+                loading="lazy"
+                className="h-72 w-full border-0 sm:h-80"
+                referrerPolicy="strict-origin-when-cross-origin"
+            />
+            <div className="flex items-center justify-between gap-4 p-5">
+                <p className="text-sm font-medium">
+                    {cafe?.outlet.address ?? "Lokasi Sudaya Coffee"}
+                </p>
+                <a
+                    href={mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-brand hover:underline"
+                >
+                    Buka peta <ArrowUpRightIcon aria-hidden className="size-4" />
+                </a>
+            </div>
         </div>
     );
 }

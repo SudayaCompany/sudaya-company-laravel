@@ -53,6 +53,7 @@ class SecurityHeaders
             "font-src 'self' {$dev}",
             "connect-src 'self' {$dev} {$devSocket}",
             "media-src 'self' blob:",
+            'frame-src https://maps.google.com https://www.google.com',
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",
