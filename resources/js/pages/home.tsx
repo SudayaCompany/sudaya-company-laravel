@@ -1,21 +1,19 @@
 import { Deferred, Head, Link } from "@inertiajs/react";
 import {
-    ArrowRightIcon,
     ArrowUpRightIcon,
-    BanknoteIcon,
-    BellRingIcon,
     CalendarDaysIcon,
     GraduationCapIcon,
     HeartHandshakeIcon,
     MailIcon,
+    MenuIcon,
     MapPinIcon,
     MessageCircleIcon,
-    QrCodeIcon,
     ShoppingBagIcon,
     StarIcon,
     SproutIcon,
+    XIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Brand } from "@/components/brand";
 import { buttonVariants } from "@/components/ui/button";
@@ -67,22 +65,18 @@ type Site = {
 
 const STEPS = [
     {
-        icon: QrCodeIcon,
         title: "Scan QR atau buka menu",
         body: "QR ada di meja. Bisa juga langsung dari HP lewat halaman menu.",
     },
     {
-        icon: ShoppingBagIcon,
         title: "Pilih & kirim pesanan",
         body: "Atur ukuran, gula, dan es. Total dihitung otomatis.",
     },
     {
-        icon: BanknoteIcon,
         title: "Bayar QRIS atau tunai",
         body: "QRIS dari HP, tunai di kasir, atau tunai saat pesanan diantar ke meja.",
     },
     {
-        icon: BellRingIcon,
         title: "Pesanan siap",
         body: "Status pesanan tampil di HP-mu dan berubah sendiri saat pesanan siap.",
     },
@@ -91,6 +85,28 @@ const STEPS = [
 const PROGRAM_ICONS = [GraduationCapIcon, SproutIcon];
 const CTA = "rounded-full bg-brand text-brand-foreground hover:bg-brand/90";
 const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as const;
+const BARISTA_TRAINING_GALLERY = [
+    {
+        src: "/images/barista-training-2026-05-08/DSC06780.jpg",
+        alt: "Peserta pelatihan barista berfoto bersama",
+    },
+    {
+        src: "/images/barista-training-2026-05-08/DSC06698.jpg",
+        alt: "Peserta menyimak praktik menyeduh kopi",
+    },
+    {
+        src: "/images/barista-training-2026-05-08/DSC06652.jpg",
+        alt: "Peserta berlatih menggunakan penggiling kopi",
+    },
+    {
+        src: "/images/barista-training-2026-05-08/DSC06636.jpg",
+        alt: "Peserta mempraktikkan penyeduhan kopi",
+    },
+    {
+        src: "/images/barista-training-2026-05-08/DSC06605.jpg",
+        alt: "Instruktur menjelaskan alat seduh kepada peserta",
+    },
+];
 
 /** Tautan berbagi per program; bila belum ada satu pun, pakai tautan sedekah umum. */
 function donationLinks(site: Site): { label: string; url: string }[] {
@@ -107,17 +123,27 @@ function donationLinks(site: Site): { label: string; url: string }[] {
 /** Halaman depan Sudaya Coffee: publik tanpa login. Konten program/kontak diatur di Admin → Konten situs. */
 export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
     const orderHref = cafe ? `/order?outlet=${cafe.outlet.code}` : "/order";
+    const [menuOpen, setMenuOpen] = useState(false);
+    const hasDonation = donationLinks(site ?? null).length > 0;
+    // Tautan hanya tampil bila seksinya benar-benar ada di halaman.
+    const navLinks = [
+        ...(site ? [["#tentang", "Tentang"]] : []),
+        ...(site?.programs.length ? [["#program", "Program"]] : []),
+        ...(site ? [["#pelatihan", "Pelatihan"]] : []),
+        [orderHref, "Menu kopi"],
+        ["#kontak", "Kontak"],
+    ];
 
     return (
         <div className="flex min-h-svh flex-1 flex-col bg-background">
             <Head title="Kopi yang tumbuh bersama petani" />
 
             {/* Navbar tetap terlihat saat halaman di-scroll. */}
-            <div className="sticky top-0 z-50 border-b border-white/10 bg-espresso/95 text-white backdrop-blur">
-                <nav
-                    aria-label="Utama"
-                    className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
-                >
+            <nav
+                aria-label="Utama"
+                className="sticky top-0 z-50 border-b border-white/10 bg-espresso/95 text-white backdrop-blur"
+            >
+                <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6">
                     <Link
                         href="/"
                         className="rounded-md text-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -125,13 +151,7 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                         <Brand tone="light" />
                     </Link>
                     <div className="flex items-center gap-1 text-sm">
-                        {[
-                            ["#tentang", "Tentang"],
-                            ["#program", "Program"],
-                            ["#pelatihan", "Pelatihan"],
-                            [orderHref, "Menu"],
-                            ["#kontak", "Kontak"],
-                        ].map(([href, label]) => (
+                        {navLinks.map(([href, label]) => (
                             <a
                                 key={href}
                                 href={href}
@@ -140,19 +160,52 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                                 {label}
                             </a>
                         ))}
+                        {/* HP & tablet: tautan seksi dibuka lewat tombol berlabel, bukan disembunyikan. */}
+                        <button
+                            type="button"
+                            aria-expanded={menuOpen}
+                            aria-controls="menu-utama"
+                            onClick={() => setMenuOpen((open) => !open)}
+                            className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-white/20 px-3 font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
+                        >
+                            {menuOpen ? (
+                                <XIcon className="size-4" aria-hidden />
+                            ) : (
+                                <MenuIcon className="size-4" aria-hidden />
+                            )}
+                            Menu
+                        </button>
                         <Link
                             href={orderHref}
                             className={cn(
                                 buttonVariants({ size: "sm" }),
                                 CTA,
-                                "ml-1 h-10 px-4",
+                                "ml-1 h-11 px-4",
                             )}
                         >
                             Pesan
                         </Link>
                     </div>
-                </nav>
-            </div>
+                </div>
+                {menuOpen ? (
+                    <ul
+                        id="menu-utama"
+                        className="mx-auto grid w-full max-w-6xl grid-cols-2 gap-x-4 border-t border-white/10 px-4 py-2 sm:px-6 lg:hidden"
+                    >
+                        {navLinks.map(([href, label]) => (
+                            <li key={href}>
+                                <a
+                                    href={href}
+                                    onClick={() => setMenuOpen(false)}
+                                    className="flex min-h-11 items-center rounded-md text-base text-white/85 hover:text-white"
+                                >
+                                    {label}
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                ) : null}
+            </nav>
 
             <header className="relative isolate overflow-hidden bg-espresso text-white">
                 <div
@@ -164,15 +217,8 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                     aria-hidden
                 />
 
-                <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 pt-8 pb-20 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:pt-16 lg:pb-28">
+                <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 pt-8 pb-14 sm:px-6 sm:pb-20 lg:grid-cols-[1.1fr_1fr] lg:pt-16 lg:pb-28">
                     <div className="flex min-w-0 flex-col gap-6">
-                        <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-white/80">
-                            <SproutIcon
-                                className="size-3.5 text-leaf"
-                                aria-hidden
-                            />{" "}
-                            Kopi · Pelatihan · Pemberdayaan petani
-                        </p>
                         <h1 className="font-display text-[2.75rem] leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl lg:text-7xl">
                             Kopi enak,{" "}
                             <span className="text-brand italic">
@@ -194,21 +240,23 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                                     "h-12 px-6 text-base",
                                 )}
                             >
-                                Lihat menu & pesan <ArrowRightIcon />
+                                Lihat menu & pesan
                             </Link>
-                            <a
-                                href="#sedekah"
-                                className={cn(
-                                    buttonVariants({
-                                        size: "lg",
-                                        variant: "outline",
-                                    }),
-                                    "h-12 rounded-full border-leaf/60 bg-transparent px-6 text-base text-white hover:bg-white/10 hover:text-white dark:bg-transparent",
-                                )}
-                            >
-                                <HeartHandshakeIcon className="text-leaf" />{" "}
-                                Ikut berbagi
-                            </a>
+                            {hasDonation ? (
+                                <a
+                                    href="#sedekah"
+                                    className={cn(
+                                        buttonVariants({
+                                            size: "lg",
+                                            variant: "outline",
+                                        }),
+                                        "h-12 border-leaf/60 bg-transparent px-6 text-base text-white hover:bg-white/10 hover:text-white dark:bg-transparent",
+                                    )}
+                                >
+                                    <HeartHandshakeIcon className="text-leaf" />{" "}
+                                    Ikut berbagi
+                                </a>
+                            ) : null}
                         </div>
                     </div>
                     <Deferred
@@ -224,42 +272,65 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                 <SiteSections site={site ?? null} />
             </Deferred>
 
-            <section id="cara-pesan" className="scroll-mt-20 bg-cream">
-                <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+            <section
+                id="galeri-pelatihan"
+                className="scroll-mt-20 bg-cream"
+            >
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
+                    <SectionTitle
+                        eyebrow="Dokumentasi · 08 Mei 2026"
+                        title="Galeri Pelatihan Barista"
+                    />
+                    {/* Foto pertama (foto bersama) 2×2, empat lainnya mengisi sisanya: rapi di 2 dan 4 kolom. */}
+                    <ul className="mt-8 grid grid-cols-2 gap-3 sm:mt-10 sm:gap-4 lg:grid-cols-4">
+                        {BARISTA_TRAINING_GALLERY.map((photo, index) => (
+                            <li
+                                key={photo.src}
+                                className={cn(
+                                    "overflow-hidden rounded-2xl border bg-card sm:rounded-3xl",
+                                    index === 0 && "col-span-2 row-span-2",
+                                )}
+                            >
+                                <img
+                                    src={photo.src}
+                                    alt={photo.alt}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="aspect-[4/3] size-full object-cover"
+                                />
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            </section>
+
+            <section id="cara-pesan" className="scroll-mt-20">
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
                     <SectionTitle
                         eyebrow="Cara pesan"
                         title="Empat langkah, tanpa ribet"
                     />
-                    <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {/* Daftar bernomor: urutan langkah adalah isinya, jadi angkanya yang ditonjolkan. */}
+                    <ol className="mt-8 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
                         {STEPS.map((step, index) => (
                             <li
                                 key={step.title}
-                                className="flex flex-col gap-3 rounded-3xl border bg-background p-6"
+                                className="flex gap-4 border-t py-5 lg:flex-col lg:gap-3"
                             >
-                                <div className="flex items-center justify-between">
-                                    <span
-                                        className={cn(
-                                            "flex size-12 items-center justify-center rounded-2xl",
-                                            index % 2 === 0
-                                                ? "bg-brand text-brand-foreground"
-                                                : "bg-leaf text-leaf-foreground",
-                                        )}
-                                    >
-                                        <step.icon
-                                            className="size-5"
-                                            aria-hidden
-                                        />
-                                    </span>
-                                    <span className="font-display text-3xl font-semibold text-muted-foreground/40">
-                                        {index + 1}
-                                    </span>
+                                <span
+                                    className="w-8 shrink-0 font-display text-4xl leading-none font-semibold text-brand-strong tabular-nums"
+                                    aria-hidden
+                                >
+                                    {index + 1}
+                                </span>
+                                <div className="flex flex-col gap-1">
+                                    <h3 className="text-lg font-semibold">
+                                        {step.title}
+                                    </h3>
+                                    <p className="text-sm leading-relaxed text-muted-foreground">
+                                        {step.body}
+                                    </p>
                                 </div>
-                                <h3 className="text-lg font-semibold">
-                                    {step.title}
-                                </h3>
-                                <p className="text-sm leading-relaxed text-muted-foreground">
-                                    {step.body}
-                                </p>
                             </li>
                         ))}
                     </ol>
@@ -268,15 +339,15 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
 
             <Deferred
                 data="cafe"
-                fallback={<ReviewSection cafe={null} />}
+                fallback={<ReviewSection cafe={null} loading />}
             >
                 <ReviewSection cafe={cafe ?? null} />
             </Deferred>
 
             <section id="lokasi" className="scroll-mt-20 bg-cream">
-                <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
                     <div className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr]">
-                        <div className="flex flex-col items-start gap-6 rounded-[2rem] bg-espresso p-8 text-white sm:p-12">
+                        <div className="flex flex-col items-start justify-between gap-6 rounded-3xl bg-espresso p-6 text-white sm:p-12">
                             <div className="flex flex-col gap-3">
                                 <p className="text-sm font-medium text-leaf">
                                     Kunjungi kami
@@ -298,13 +369,13 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                                     "h-12 w-fit px-6 text-base",
                                 )}
                             >
-                                Pesan sekarang <ArrowRightIcon />
+                                Pesan sekarang
                             </Link>
                         </div>
                         <Deferred
                             data="cafe"
                             fallback={
-                                <Skeleton className="min-h-72 rounded-[2rem]" />
+                                <Skeleton className="min-h-88 rounded-3xl" />
                             }
                         >
                             <MapPanel cafe={cafe ?? null} />
@@ -320,61 +391,69 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
     );
 }
 
-function ReviewSection({ cafe }: { cafe: Cafe }) {
+function ReviewSection({ cafe, loading }: { cafe: Cafe; loading?: boolean }) {
+    // Tanpa outlet tidak ada yang bisa diulas: seksi tidak ditampilkan.
+    if (!cafe && !loading) return null;
     const average = cafe?.feedback.average ?? null;
-    const reviewHref = cafe
-        ? `/feedback?outlet=${encodeURIComponent(cafe.outlet.code)}`
-        : null;
+    const hasReviews = !!cafe && cafe.feedback.count > 0 && average !== null;
 
     return (
-        <section id="ulasan" className="scroll-mt-20 bg-background">
-            <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-                <SectionTitle
-                    eyebrow="Ulasan pelanggan"
-                    title="Ulasan pelanggan Sudaya"
-                />
-                <div className="mt-8 flex flex-col items-start gap-6 rounded-[2rem] border bg-card p-8 sm:flex-row sm:items-center sm:justify-between sm:p-10">
-                    <div>
-                        <div className="flex items-center gap-3">
-                            <p className="font-display text-4xl font-semibold tracking-tight">
-                                {average === null
-                                    ? "–"
-                                    : average.toLocaleString("id-ID")}
-                                <span className="ml-1 text-lg text-muted-foreground">
+        <section id="ulasan" className="scroll-mt-20 border-t">
+            <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1fr_auto] lg:items-end lg:py-20">
+                <div className="flex flex-col gap-5">
+                    <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+                        Ulasan pelanggan Sudaya
+                    </h2>
+                    {!cafe ? (
+                        <Skeleton className="h-20 w-64" />
+                    ) : hasReviews ? (
+                        <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+                            <p className="font-display text-7xl leading-none font-semibold tracking-tight tabular-nums sm:text-8xl">
+                                {average.toLocaleString("id-ID")}
+                                <span className="ml-2 text-2xl text-muted-foreground">
                                     / 5
                                 </span>
                             </p>
-                            <p
-                                className="flex gap-0.5 text-brand"
-                                aria-label={
-                                    average === null
-                                        ? "Belum ada rating"
-                                        : `Rata-rata ${average} dari 5 bintang`
-                                }
-                            >
-                                {[1, 2, 3, 4, 5].map((star) => (
-                                    <StarIcon
-                                        key={star}
-                                        aria-hidden
-                                        className={cn(
-                                            "size-5",
-                                            average !== null && average >= star
-                                                ? "fill-current"
-                                                : "text-muted-foreground/30",
-                                        )}
-                                    />
-                                ))}
-                            </p>
+                            <div className="flex flex-col gap-1.5 pb-1">
+                                <p
+                                    className="flex gap-1 text-brand"
+                                    aria-label={`Rata-rata ${average} dari 5 bintang`}
+                                >
+                                    {[1, 2, 3, 4, 5].map((star) => (
+                                        <StarIcon
+                                            key={star}
+                                            aria-hidden
+                                            className={cn(
+                                                "size-6",
+                                                average >= star
+                                                    ? "fill-current"
+                                                    : "text-muted-foreground/30",
+                                            )}
+                                        />
+                                    ))}
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    {cafe.feedback.count.toLocaleString("id-ID")}{" "}
+                                    ulasan pelanggan
+                                </p>
+                            </div>
                         </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {cafe
-                                ? `${cafe.feedback.count.toLocaleString("id-ID")} ulasan pelanggan`
-                                : "Ulasan pelanggan Sudaya Coffee"}
+                    ) : (
+                        <p className="max-w-md text-lg leading-relaxed text-muted-foreground">
+                            Belum ada ulasan. Jadilah yang pertama menilai kopi
+                            dan pelayanan kami.
                         </p>
-                    </div>
-                    {reviewHref ? (
+                    )}
+                </div>
+                {cafe ? (
+                    <div className="flex flex-col items-start gap-3 border-t pt-6 lg:max-w-xs lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+                        <p className="text-lg font-semibold">Sudah mampir?</p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                            Ceritakan pengalamanmu. Ulasanmu membantu kami
+                            menyajikan kopi yang lebih baik.
+                        </p>
                         <a
-                            href={reviewHref}
+                            href={`/feedback?outlet=${encodeURIComponent(cafe.outlet.code)}`}
                             className={cn(
                                 buttonVariants({ size: "lg" }),
                                 CTA,
@@ -384,8 +463,8 @@ function ReviewSection({ cafe }: { cafe: Cafe }) {
                             <StarIcon aria-hidden />
                             Beri ulasan
                         </a>
-                    ) : null}
-                </div>
+                    </div>
+                ) : null}
             </div>
         </section>
     );
@@ -406,29 +485,37 @@ function MapPanel({ cafe }: { cafe: Cafe }) {
         [cafe?.outlet.name ?? "Sudaya Coffee", cafe?.outlet.address]
             .filter(Boolean)
             .join(" ");
-    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`;
     const embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(query)}&output=embed`;
 
     return (
-        <div className="overflow-hidden rounded-[2rem] border bg-card">
+        <div className="flex flex-col overflow-hidden rounded-3xl border bg-card">
             <iframe
                 title={`Peta ${cafe?.outlet.name ?? "Sudaya Coffee"}`}
                 src={embedUrl}
                 loading="lazy"
-                className="h-72 w-full border-0 sm:h-80"
+                className="h-72 w-full border-0 sm:h-80 lg:h-auto lg:min-h-80 lg:flex-1"
                 referrerPolicy="strict-origin-when-cross-origin"
             />
-            <div className="flex items-center justify-between gap-4 p-5">
-                <p className="text-sm font-medium">
+            {/* Di bawah peta, bukan melayang di atasnya: kontrol dan atribusi Google tetap terlihat. */}
+            <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="flex items-start gap-2 text-sm font-medium">
+                    <MapPinIcon
+                        className="mt-0.5 size-4 shrink-0 text-leaf-strong"
+                        aria-hidden
+                    />
                     {cafe?.outlet.address ?? "Lokasi Sudaya Coffee"}
                 </p>
                 <a
                     href={mapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-brand hover:underline"
+                    {...EXTERNAL}
+                    className={cn(
+                        buttonVariants(),
+                        CTA,
+                        "h-11 shrink-0 px-5",
+                    )}
                 >
-                    Buka peta <ArrowUpRightIcon aria-hidden className="size-4" />
+                    Petunjuk arah <ArrowUpRightIcon aria-hidden />
                 </a>
             </div>
         </div>
@@ -441,7 +528,7 @@ function SectionTitle({
     children,
     tone = "brand",
 }: {
-    eyebrow: string;
+    eyebrow?: string;
     title: string;
     children?: ReactNode;
     tone?: "brand" | "leaf";
@@ -450,16 +537,18 @@ function SectionTitle({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex flex-col gap-2">
                 {/* Oranye/hijau hanya sebagai garis: teks berwarna di latar terang tidak memenuhi kontras 4,5:1. */}
-                <p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                    <span
-                        className={cn(
-                            "h-0.5 w-6 rounded-full",
-                            tone === "leaf" ? "bg-leaf" : "bg-brand",
-                        )}
-                        aria-hidden
-                    />
-                    {eyebrow}
-                </p>
+                {eyebrow ? (
+                    <p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+                        <span
+                            className={cn(
+                                "h-0.5 w-6 rounded-full",
+                                tone === "leaf" ? "bg-leaf" : "bg-brand",
+                            )}
+                            aria-hidden
+                        />
+                        {eyebrow}
+                    </p>
+                ) : null}
                 <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
                     {title}
                 </h2>
@@ -476,13 +565,9 @@ function SiteSections({ site }: { site: Site }) {
     return (
         <>
             <section id="tentang" className="scroll-mt-20">
-                <div className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-20">
+                <div className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-2 lg:py-20">
                     <div className="flex flex-col gap-5">
-                        <SectionTitle
-                            eyebrow="Tentang Sudaya Coffee"
-                            title="Kopi yang tumbuh bersama petani"
-                            tone="leaf"
-                        />
+                        <SectionTitle title="Tentang Sudaya Coffee" />
                         {site.about.split(/\n+/).map((paragraph, index) => (
                             <p
                                 key={index}
@@ -492,7 +577,7 @@ function SiteSections({ site }: { site: Site }) {
                             </p>
                         ))}
                     </div>
-                    <figure className="overflow-hidden rounded-[2rem] border bg-cream">
+                    <figure className="overflow-hidden rounded-3xl border bg-cream">
                         <picture>
                             <source
                                 type="image/webp"
@@ -519,7 +604,7 @@ function SiteSections({ site }: { site: Site }) {
 
             {site.programs.length ? (
                 <section id="program" className="scroll-mt-20 bg-leaf-soft">
-                    <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+                    <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
                         <SectionTitle
                             eyebrow="Program Sudaya"
                             title="Lebih dari secangkir kopi"
@@ -535,12 +620,7 @@ function SiteSections({ site }: { site: Site }) {
                                         className="flex flex-col gap-4 rounded-3xl border bg-background p-6 sm:p-8"
                                     >
                                         <span
-                                            className={cn(
-                                                "flex size-14 items-center justify-center rounded-2xl",
-                                                index % 2 === 0
-                                                    ? "bg-brand text-brand-foreground"
-                                                    : "bg-leaf text-leaf-foreground",
-                                            )}
+                                            className="flex size-14 items-center justify-center rounded-2xl bg-leaf text-leaf-foreground"
                                         >
                                             <Icon
                                                 className="size-6"
@@ -577,7 +657,7 @@ function SiteSections({ site }: { site: Site }) {
             ) : null}
 
             <section id="pelatihan" className="scroll-mt-20">
-                <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
                     <SectionTitle
                         eyebrow="Info pelatihan"
                         title="Belajar kopi bersama Sudaya"
@@ -658,7 +738,7 @@ function SiteSections({ site }: { site: Site }) {
                                     {...EXTERNAL}
                                     className={cn(
                                         buttonVariants({ variant: "outline" }),
-                                        "h-11 rounded-full px-5",
+                                        "h-11 px-5",
                                     )}
                                 >
                                     <MessageCircleIcon /> Tanya jadwal lewat
@@ -673,9 +753,9 @@ function SiteSections({ site }: { site: Site }) {
             {donations.length ? (
                 <section
                     id="sedekah"
-                    className="scroll-mt-20 px-4 pb-16 sm:px-6 lg:pb-20"
+                    className="scroll-mt-20 px-4 pb-12 sm:px-6 sm:pb-16 lg:pb-20"
                 >
-                    <div className="mx-auto grid w-full max-w-6xl items-center gap-6 rounded-[2rem] bg-espresso p-8 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
+                    <div className="mx-auto grid w-full max-w-6xl items-center gap-6 rounded-3xl bg-espresso p-6 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
                         <div className="flex flex-col gap-3">
                             <p className="flex items-center gap-2 text-sm font-medium text-leaf">
                                 <HeartHandshakeIcon
@@ -702,7 +782,7 @@ function SiteSections({ site }: { site: Site }) {
                                     className={cn(
                                         buttonVariants({ size: "lg" }),
                                         CTA,
-                                        "h-12 w-fit px-6 text-base",
+                                        "h-auto min-h-12 w-full px-6 py-3 text-base whitespace-normal sm:w-fit",
                                     )}
                                     data-testid="donation-link"
                                 >
@@ -719,7 +799,7 @@ function SiteSections({ site }: { site: Site }) {
 
 function SiteSkeleton() {
     return (
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-16 sm:px-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-12 sm:px-6 sm:py-16">
             <Skeleton className="h-10 w-72" />
             <Skeleton className="h-28 w-full max-w-2xl" />
             <div className="grid gap-4 md:grid-cols-2">
@@ -857,7 +937,7 @@ function FooterShell({ site }: { site: Site }) {
                                     <a
                                         href={contact.href}
                                         {...(contact.external ? EXTERNAL : {})}
-                                        className="inline-flex min-h-11 min-w-11 items-center gap-2 rounded-md break-all text-muted-foreground transition-colors hover:text-foreground"
+                                        className="inline-flex min-h-11 min-w-11 items-center gap-2 rounded-md break-words text-muted-foreground transition-colors hover:text-foreground"
                                     >
                                         {contact.icon}
                                         {contact.label}
@@ -876,8 +956,10 @@ function FooterShell({ site }: { site: Site }) {
                     <h2 className="text-sm font-semibold">Jelajahi</h2>
                     <ul className="flex flex-col text-sm">
                         {[
-                            ["#program", "Program"],
-                            ["#pelatihan", "Info pelatihan"],
+                            ...(site?.programs.length
+                                ? [["#program", "Program"]]
+                                : []),
+                            ...(site ? [["#pelatihan", "Info pelatihan"]] : []),
                             ["/order", "Menu"],
                             ...(donationLinks(site).length
                                 ? [["#sedekah", "Sedekah"]]
@@ -917,7 +999,7 @@ function formatPhone(international: string | null) {
 function HeroGallery({ items }: { items: Featured[] | null }) {
     if (items === null) {
         return (
-            <Skeleton className="aspect-square w-full max-w-md justify-self-center rounded-[2rem] bg-white/5 lg:justify-self-end" />
+            <Skeleton className="aspect-square w-full max-w-md justify-self-center rounded-3xl bg-white/5 lg:justify-self-end" />
         );
     }
     const photos = items.filter((p) => p.imageUrl).slice(0, 3);
@@ -949,7 +1031,7 @@ function HeroGallery({ items }: { items: Featured[] | null }) {
                 <figure
                     key={photo.id}
                     className={cn(
-                        "relative overflow-hidden rounded-[1.75rem] bg-white/5",
+                        "relative overflow-hidden rounded-3xl bg-white/5",
                         photos.length === 1
                             ? "col-span-2 aspect-[4/3]"
                             : index === 0

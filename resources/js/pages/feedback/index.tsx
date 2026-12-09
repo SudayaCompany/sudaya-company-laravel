@@ -1,10 +1,10 @@
-import { Head } from "@inertiajs/react";
+import { Head, Link } from "@inertiajs/react";
 import { CheckIcon, SearchXIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Brand } from "@/components/brand";
 import { EmptyState } from "@/components/empty-state";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { usePost } from "@/hooks/use-post";
@@ -35,6 +35,9 @@ export default function FeedbackPage({ outlet }: { outlet: { code: string; name:
           </span>
           <p className="text-lg font-semibold">Terima kasih atas ulasannya!</p>
           <p className="text-sm text-muted-foreground">Masukanmu langsung dibaca tim {outlet.name}.</p>
+          <Link href="/" className={cn(buttonVariants({ variant: "brand" }), "mt-2 min-h-11 rounded-full px-5")}>
+            Kembali ke beranda
+          </Link>
         </section>
       ) : (
         <form
