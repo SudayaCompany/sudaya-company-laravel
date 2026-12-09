@@ -45,18 +45,13 @@ class HomeController
         if ($menu === null) {
             return null;
         }
-        $categories = collect($menu['categories'])->keyBy('id');
         // Halaman depan hanya menampilkan bestseller; menu lengkap tetap ada di halaman pesan.
         $featured = collect($menu['products'])
             ->filter(fn ($p) => $p['isAvailable'] && ($p['isBestseller'] ?? false))
             ->map(fn ($p) => [
                 'id' => $p['id'],
                 'name' => $p['name'],
-                'description' => $p['description'],
-                'price' => $p['price'],
                 'imageUrl' => $p['imageUrl'],
-                'isBestseller' => $p['isBestseller'] ?? false,
-                'category' => $categories[$p['categoryId']]['name'] ?? null,
             ])
             ->values()
             ->all();
@@ -68,7 +63,6 @@ class HomeController
                 'address' => DB::table('outlets')->where('code', $menu['outlet']['code'])->value('address'),
             ],
             'featured' => $featured,
-            'productCount' => count($menu['products']),
         ];
     }
 }
