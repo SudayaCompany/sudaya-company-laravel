@@ -34,7 +34,6 @@ type Featured = {
 };
 type Cafe = {
     outlet: { code: string; name: string; address: string | null };
-    categories: string[];
     featured: Featured[];
     productCount: number;
 } | null;
@@ -881,21 +880,6 @@ function MenuSection({ cafe, orderHref }: { cafe: Cafe; orderHref: string }) {
                     Lihat semua {cafe.productCount} menu <ArrowRightIcon />
                 </Link>
             </SectionTitle>
-            {cafe.categories.length ? (
-                <ul
-                    className="mt-6 flex flex-wrap gap-2"
-                    aria-label="Kategori menu"
-                >
-                    {cafe.categories.map((name) => (
-                        <li
-                            key={name}
-                            className="rounded-full border border-leaf/40 bg-leaf-soft px-3 py-1 text-sm text-leaf-strong"
-                        >
-                            {name}
-                        </li>
-                    ))}
-                </ul>
-            ) : null}
             {cafe.featured.length ? (
                 <ul className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
                     {cafe.featured.map((product) => (

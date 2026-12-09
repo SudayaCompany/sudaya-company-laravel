@@ -67,7 +67,6 @@ class HomeController
                 'name' => $menu['outlet']['name'],
                 'address' => DB::table('outlets')->where('code', $menu['outlet']['code'])->value('address'),
             ],
-            'categories' => $categories->pluck('name')->values()->all(),
             'featured' => $featured,
             'productCount' => count($menu['products']),
         ];
