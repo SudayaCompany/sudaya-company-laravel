@@ -854,7 +854,7 @@ function HeroGallery({ items }: { items: Featured[] | null }) {
 }
 
 function MenuSection({ cafe, orderHref }: { cafe: Cafe; orderHref: string }) {
-    if (!cafe || cafe.featured.length === 0) {
+    if (!cafe) {
         return (
             <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed p-10 text-center">
                 <CoffeeIcon
@@ -896,61 +896,68 @@ function MenuSection({ cafe, orderHref }: { cafe: Cafe; orderHref: string }) {
                     ))}
                 </ul>
             ) : null}
-            <ul className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
-                {cafe.featured.map((product) => (
-                    <li key={product.id}>
-                        <Link
-                            href={orderHref}
-                            className="group flex h-full flex-col overflow-hidden rounded-3xl border bg-card transition-shadow duration-200 hover:shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                        >
-                            <div className="relative aspect-[4/3] overflow-hidden bg-cream">
-                                {product.imageUrl ? (
-                                    <img
-                                        src={product.imageUrl}
-                                        alt=""
-                                        loading="lazy"
-                                        className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                                    />
-                                ) : (
-                                    <CoffeeIcon
-                                        className="absolute inset-0 m-auto size-10 text-muted-foreground/40"
-                                        aria-hidden
-                                    />
-                                )}
-                                {product.isBestseller ? (
-                                    <span className="absolute top-2 left-2 rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold text-brand-foreground shadow">
-                                        ★ Bestseller
-                                    </span>
-                                ) : null}
-                            </div>
-                            <div className="flex flex-1 flex-col gap-1 p-4">
-                                {product.category ? (
-                                    <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                                        {product.category}
-                                    </span>
-                                ) : null}
-                                <span className="font-display text-lg leading-snug font-semibold">
-                                    {product.name}
-                                </span>
-                                {product.description ? (
-                                    <span className="line-clamp-2 text-sm text-muted-foreground">
-                                        {product.description}
-                                    </span>
-                                ) : null}
-                                <span
-                                    className={cn(
-                                        "mt-auto pt-2 font-semibold tabular-nums",
-                                        !hasMenuPrice(product.price) &&
-                                            "font-medium text-muted-foreground",
+            {cafe.featured.length ? (
+                <ul className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+                    {cafe.featured.map((product) => (
+                        <li key={product.id}>
+                            <Link
+                                href={orderHref}
+                                className="group flex h-full flex-col overflow-hidden rounded-3xl border bg-card transition-shadow duration-200 hover:shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            >
+                                <div className="relative aspect-[4/3] overflow-hidden bg-cream">
+                                    {product.imageUrl ? (
+                                        <img
+                                            src={product.imageUrl}
+                                            alt=""
+                                            loading="lazy"
+                                            className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                                        />
+                                    ) : (
+                                        <CoffeeIcon
+                                            className="absolute inset-0 m-auto size-10 text-muted-foreground/40"
+                                            aria-hidden
+                                        />
                                     )}
-                                >
-                                    {formatMenuPrice(product.price)}
-                                </span>
-                            </div>
-                        </Link>
-                    </li>
-                ))}
-            </ul>
+                                    {product.isBestseller ? (
+                                        <span className="absolute top-2 left-2 rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold text-brand-foreground shadow">
+                                            ★ Bestseller
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <div className="flex flex-1 flex-col gap-1 p-4">
+                                    {product.category ? (
+                                        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                            {product.category}
+                                        </span>
+                                    ) : null}
+                                    <span className="font-display text-lg leading-snug font-semibold">
+                                        {product.name}
+                                    </span>
+                                    {product.description ? (
+                                        <span className="line-clamp-2 text-sm text-muted-foreground">
+                                            {product.description}
+                                        </span>
+                                    ) : null}
+                                    <span
+                                        className={cn(
+                                            "mt-auto pt-2 font-semibold tabular-nums",
+                                            !hasMenuPrice(product.price) &&
+                                                "font-medium text-muted-foreground",
+                                        )}
+                                    >
+                                        {formatMenuPrice(product.price)}
+                                    </span>
+                                </div>
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="mt-8 rounded-2xl border border-dashed p-6 text-center text-muted-foreground">
+                    Belum ada menu bestseller. Klik “Lihat semua” untuk melihat
+                    seluruh menu.
+                </p>
+            )}
         </>
     );
 }

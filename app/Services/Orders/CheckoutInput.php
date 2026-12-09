@@ -35,7 +35,7 @@ final class CheckoutInput
     /**
      * @return array{idempotencyKey: string, type: string, customerName: ?string, customerPhone: ?string, tableNumber: ?string, locationNote: ?string, deliveryAddress: ?string, notes: ?string, customRequest: ?string, paymentMethod: string, lines: list<array{productId: string, modifierIds: list<string>, quantity: int, notes: ?string}>}
      */
-    public static function parse(mixed $raw): array
+    public static function parse(mixed $raw, bool $allowLargePosOrder = false): array
     {
         if (! is_array($raw)) {
             self::fail('Input tidak valid.');
@@ -87,10 +87,10 @@ final class CheckoutInput
         if ($rawLines === []) {
             self::fail('Keranjang masih kosong.');
         }
-        if (count($rawLines) > 50) {
+        if (! $allowLargePosOrder && count($rawLines) > 50) {
             self::fail('Maksimal 50 item per pesanan.');
         }
-        $lines = array_map(fn ($line) => self::line($line), $rawLines);
+        $lines = array_map(fn ($line) => self::line($line, $allowLargePosOrder), $rawLines);
 
         if ($type === 'delivery') {
             if ($customerPhone === null) {
@@ -188,7 +188,7 @@ final class CheckoutInput
     }
 
     /** @return array{productId: string, modifierIds: list<string>, quantity: int, notes: ?string} */
-    private static function line(mixed $raw): array
+    private static function line(mixed $raw, bool $allowLargePosOrder): array
     {
         if (! is_array($raw) || ! CatalogInput::isUuid($raw['productId'] ?? null)) {
             self::fail('Input tidak valid.');
@@ -203,7 +203,7 @@ final class CheckoutInput
             }
         }
         $quantity = $raw['quantity'] ?? null;
-        if (! is_int($quantity) || $quantity < 1 || $quantity > Pricing::MAX_LINE_QUANTITY) {
+        if (! is_int($quantity) || $quantity < 1 || (! $allowLargePosOrder && $quantity > Pricing::MAX_LINE_QUANTITY)) {
             self::fail('Input tidak valid.');
         }
 

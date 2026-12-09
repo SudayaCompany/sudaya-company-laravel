@@ -16,8 +16,6 @@ use Inertia\Response;
  */
 class HomeController
 {
-    private const FEATURED = 6;
-
     public function __invoke(Request $request, Storefront $storefront): Response
     {
         $outlet = $request->query('outlet');
@@ -48,11 +46,9 @@ class HomeController
             return null;
         }
         $categories = collect($menu['categories'])->keyBy('id');
-        // Produk tersedia: bestseller lebih dulu, lalu yang berfoto; urutan menu dipertahankan (sort stabil).
+        // Halaman depan hanya menampilkan bestseller; menu lengkap tetap ada di halaman pesan.
         $featured = collect($menu['products'])
-            ->filter(fn ($p) => $p['isAvailable'])
-            ->sortBy(fn ($p) => [($p['isBestseller'] ?? false) ? 0 : 1, $p['imageUrl'] === null ? 1 : 0])
-            ->take(self::FEATURED)
+            ->filter(fn ($p) => $p['isAvailable'] && ($p['isBestseller'] ?? false))
             ->map(fn ($p) => [
                 'id' => $p['id'],
                 'name' => $p['name'],

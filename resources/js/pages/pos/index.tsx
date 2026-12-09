@@ -33,7 +33,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { PosLayout } from "@/layouts/pos-layout";
-import { MAX_LINE_QUANTITY, priceSelection } from "@/lib/catalog/pricing";
+import { priceSelection } from "@/lib/catalog/pricing";
 import { formatMenuPrice, formatPriceDelta, formatRupiah, hasMenuPrice } from "@/lib/format";
 import { amountFromDigits, shortRupiah, tenderSuggestions } from "@/lib/money";
 import { ORDER_CONFLICT_MESSAGE, ORDER_TYPE_LABELS, postJson, type OrderType } from "@/lib/orders";
@@ -80,7 +80,7 @@ const lineKey = (productId: string, modifierIds: string[], notes: string | null)
 function mergeLine(current: PosLine[], line: Omit<PosLine, "key">) {
   const key = lineKey(line.product.id, line.modifierIds, line.notes);
   const existing = current.find((l) => l.key === key);
-  if (existing) return current.map((l) => (l.key === key ? { ...l, quantity: Math.min(l.quantity + line.quantity, MAX_LINE_QUANTITY) } : l));
+  if (existing) return current.map((l) => (l.key === key ? { ...l, quantity: l.quantity + line.quantity } : l));
   return [...current, { ...line, key }];
 }
 
@@ -332,7 +332,7 @@ function ProductPicker({ product, onAdd }: { product: StorefrontProduct; onAdd: 
         <ItemNotesField value={selection.notes} onChange={selection.setNotes} />
       </div>
       <DialogFooter className="m-0 shrink-0 flex-row items-center gap-3 border-t bg-background p-4">
-        <QuantityStepper value={selection.quantity} onChange={selection.setQuantity} large />
+        <QuantityStepper value={selection.quantity} onChange={selection.setQuantity} large max={Number.MAX_SAFE_INTEGER} />
         <Button
           size="xl"
           className="flex-1"
@@ -541,14 +541,13 @@ function PosCart({
                       >
                         <MinusIcon />
                       </Button>
-                      <span className="w-6 text-center text-sm font-semibold tabular-nums" aria-label={`Jumlah ${line.quantity}`}>
+                      <span className="min-w-8 px-1 text-center text-sm font-semibold tabular-nums" aria-label={`Jumlah ${line.quantity}`}>
                         {line.quantity}
                       </span>
                       <Button
                         size="icon-sm"
                         variant="outline"
                         aria-label={`Tambah ${line.product.name}`}
-                        disabled={line.quantity >= MAX_LINE_QUANTITY}
                         onClick={() => changeLines((c) => c.map((l) => (l.key === line.key ? { ...l, quantity: l.quantity + 1 } : l)))}
                       >
                         <PlusIcon />

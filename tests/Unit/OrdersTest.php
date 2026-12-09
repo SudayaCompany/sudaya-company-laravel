@@ -77,6 +77,15 @@ class OrdersTest extends TestCase
         $this->assertSame([['productId' => self::id('1'), 'modifierIds' => [], 'quantity' => 1, 'notes' => null]], $input['lines']);
     }
 
+    public function test_pos_checkout_accepts_more_than_fifty_lines_and_units(): void
+    {
+        $line = ['productId' => self::id('1'), 'modifierIds' => [], 'quantity' => 100];
+        $input = CheckoutInput::parse(self::checkout(['lines' => array_fill(0, 51, $line)]), allowLargePosOrder: true);
+
+        $this->assertCount(51, $input['lines']);
+        $this->assertSame(100, $input['lines'][0]['quantity']);
+    }
+
     public static function invalidCheckouts(): array
     {
         $line = ['productId' => self::id('1'), 'modifierIds' => [], 'quantity' => 1];

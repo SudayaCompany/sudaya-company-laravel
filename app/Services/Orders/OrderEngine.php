@@ -167,8 +167,8 @@ final class OrderEngine
      */
     public function create(string $channel, array $outlet, ?User $actor, mixed $raw, AuditContext $context): array
     {
-        $input = CheckoutInput::parse($raw);
         $isPos = $channel === 'pos';
+        $input = CheckoutInput::parse($raw, allowLargePosOrder: $isPos);
 
         if ($isPos && $actor === null) {
             throw new AccessException('unauthenticated', 'Sesi berakhir. Silakan login ulang.');

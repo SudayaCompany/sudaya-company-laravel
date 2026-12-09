@@ -155,11 +155,13 @@ export function QuantityStepper({
   onChange,
   disabled,
   large,
+  max = MAX_LINE_QUANTITY,
 }: {
   value: number;
   onChange: (value: number) => void;
   disabled?: boolean;
   large?: boolean;
+  max?: number;
 }) {
   // Kiosk: target sentuh 48px.
   const sizeClass = large ? "size-12" : undefined;
@@ -183,7 +185,7 @@ export function QuantityStepper({
         className={sizeClass}
         variant="outline"
         aria-label="Tambah jumlah"
-        disabled={disabled || value >= MAX_LINE_QUANTITY}
+        disabled={disabled || value >= max}
         onClick={() => onChange(value + 1)}
       >
         <PlusIcon />
