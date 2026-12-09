@@ -656,7 +656,7 @@ function SiteSections({ site }: { site: Site }) {
                 </section>
             ) : null}
 
-            <section id="pelatihan" className="scroll-mt-20">
+            <section id="pelatihan" className="scroll-mt-20 bg-cream">
                 <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
                     <SectionTitle
                         eyebrow="Info pelatihan"
@@ -670,7 +670,7 @@ function SiteSections({ site }: { site: Site }) {
                             {site.trainings.map((training, index) => (
                                 <li
                                     key={`${training.title}-${index}`}
-                                    className="flex flex-col gap-3 overflow-hidden rounded-3xl border bg-card p-6"
+                                    className="flex flex-col gap-3 overflow-hidden rounded-3xl border bg-background p-6 shadow-sm transition-shadow hover:shadow-md"
                                 >
                                     {training.imageUrl ? (
                                         <img
@@ -679,8 +679,15 @@ function SiteSections({ site }: { site: Site }) {
                                             loading="lazy"
                                             className="-mx-6 -mt-6 mb-1 aspect-[4/3] w-[calc(100%+3rem)] max-w-none object-cover"
                                         />
-                                    ) : null}
-                                    <h3 className="text-lg leading-snug font-semibold">
+                                    ) : (
+                                        <span className="mb-1 flex size-14 items-center justify-center rounded-2xl bg-brand text-brand-foreground">
+                                            <GraduationCapIcon
+                                                className="size-6"
+                                                aria-hidden
+                                            />
+                                        </span>
+                                    )}
+                                    <h3 className="font-display text-2xl leading-snug font-semibold">
                                         {training.title}
                                     </h3>
                                     {training.schedule ? (
@@ -704,6 +711,15 @@ function SiteSections({ site }: { site: Site }) {
                                     {training.description ? (
                                         <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
                                             {training.description}
+                                        </p>
+                                    ) : null}
+                                    {training.url &&
+                                    !training.schedule &&
+                                    !training.location &&
+                                    !training.description ? (
+                                        <p className="text-sm leading-relaxed text-muted-foreground">
+                                            Jadwal dan detail pelatihan ada di
+                                            halaman pendaftaran.
                                         </p>
                                     ) : null}
                                     {training.url ? (
