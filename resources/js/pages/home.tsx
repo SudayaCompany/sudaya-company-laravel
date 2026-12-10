@@ -272,38 +272,6 @@ export default function Home({ cafe, site }: { cafe?: Cafe; site?: Site }) {
                 <SiteSections site={site ?? null} />
             </Deferred>
 
-            <section
-                id="galeri-pelatihan"
-                className="scroll-mt-20 bg-cream"
-            >
-                <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
-                    <SectionTitle
-                        eyebrow="Dokumentasi · 08 Mei 2026"
-                        title="Galeri Pelatihan Barista"
-                    />
-                    {/* Foto pertama (foto bersama) 2×2, empat lainnya mengisi sisanya: rapi di 2 dan 4 kolom. */}
-                    <ul className="mt-8 grid grid-cols-2 gap-3 sm:mt-10 sm:gap-4 lg:grid-cols-4">
-                        {BARISTA_TRAINING_GALLERY.map((photo, index) => (
-                            <li
-                                key={photo.src}
-                                className={cn(
-                                    "overflow-hidden rounded-2xl border bg-card sm:rounded-3xl",
-                                    index === 0 && "col-span-2 row-span-2",
-                                )}
-                            >
-                                <img
-                                    src={photo.src}
-                                    alt={photo.alt}
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="aspect-[4/3] size-full object-cover"
-                                />
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            </section>
-
             <section id="cara-pesan" className="scroll-mt-20">
                 <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
                     <SectionTitle
@@ -558,7 +526,7 @@ function SectionTitle({
     );
 }
 
-/** Tentang, program, info pelatihan, dan ajakan sedekah. Teks dari Admin → Konten situs. */
+/** Tentang, ajakan sedekah, program, galeri pelatihan, dan info pelatihan. Teks dari Admin → Konten situs. */
 function SiteSections({ site }: { site: Site }) {
     if (!site) return null;
     const donations = donationLinks(site);
@@ -601,6 +569,50 @@ function SiteSections({ site }: { site: Site }) {
                     </figure>
                 </div>
             </section>
+
+            {donations.length ? (
+                <section
+                    id="sedekah"
+                    className="scroll-mt-20 px-4 pb-12 sm:px-6 sm:pb-16 lg:pb-20"
+                >
+                    <div className="mx-auto grid w-full max-w-6xl items-center gap-6 rounded-3xl bg-espresso p-6 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
+                        <div className="flex flex-col gap-3">
+                            <p className="flex items-center gap-2 text-sm font-medium text-leaf">
+                                <HeartHandshakeIcon
+                                    className="size-4"
+                                    aria-hidden
+                                />{" "}
+                                Sedekah untuk program Sudaya
+                            </p>
+                            <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+                                Ikut berbagi bersama Sudaya
+                            </h2>
+                            <p className="max-w-2xl text-white/80">
+                                Sedekah Anda disalurkan langsung lewat Sahabat
+                                Berbagi. Anda akan diarahkan ke situs Sahabat
+                                Berbagi untuk berdonasi.
+                            </p>
+                        </div>
+                        <div className="flex flex-col gap-3">
+                            {donations.map((d) => (
+                                <a
+                                    key={d.url}
+                                    href={d.url}
+                                    {...EXTERNAL}
+                                    className={cn(
+                                        buttonVariants({ size: "lg" }),
+                                        CTA,
+                                        "h-auto min-h-12 w-full px-6 py-3 text-base whitespace-normal sm:w-fit",
+                                    )}
+                                    data-testid="donation-link"
+                                >
+                                    {d.label} <ArrowUpRightIcon />
+                                </a>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+            ) : null}
 
             {site.programs.length ? (
                 <section id="program" className="scroll-mt-20 bg-leaf-soft">
@@ -655,6 +667,38 @@ function SiteSections({ site }: { site: Site }) {
                     </div>
                 </section>
             ) : null}
+
+            <section
+                id="galeri-pelatihan"
+                className="scroll-mt-20 bg-cream"
+            >
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
+                    <SectionTitle
+                        eyebrow="Dokumentasi · 08 Mei 2026"
+                        title="Galeri Pelatihan Barista"
+                    />
+                    {/* Foto pertama (foto bersama) 2×2, empat lainnya mengisi sisanya: rapi di 2 dan 4 kolom. */}
+                    <ul className="mt-8 grid grid-cols-2 gap-3 sm:mt-10 sm:gap-4 lg:grid-cols-4">
+                        {BARISTA_TRAINING_GALLERY.map((photo, index) => (
+                            <li
+                                key={photo.src}
+                                className={cn(
+                                    "overflow-hidden rounded-2xl border bg-card sm:rounded-3xl",
+                                    index === 0 && "col-span-2 row-span-2",
+                                )}
+                            >
+                                <img
+                                    src={photo.src}
+                                    alt={photo.alt}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="aspect-[4/3] size-full object-cover"
+                                />
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            </section>
 
             <section id="pelatihan" className="scroll-mt-20 bg-cream">
                 <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
@@ -765,50 +809,6 @@ function SiteSections({ site }: { site: Site }) {
                     )}
                 </div>
             </section>
-
-            {donations.length ? (
-                <section
-                    id="sedekah"
-                    className="scroll-mt-20 px-4 pb-12 sm:px-6 sm:pb-16 lg:pb-20"
-                >
-                    <div className="mx-auto grid w-full max-w-6xl items-center gap-6 rounded-3xl bg-espresso p-6 text-white sm:p-12 lg:grid-cols-[1fr_auto]">
-                        <div className="flex flex-col gap-3">
-                            <p className="flex items-center gap-2 text-sm font-medium text-leaf">
-                                <HeartHandshakeIcon
-                                    className="size-4"
-                                    aria-hidden
-                                />{" "}
-                                Sedekah untuk program Sudaya
-                            </p>
-                            <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-                                Ikut berbagi bersama Sudaya
-                            </h2>
-                            <p className="max-w-2xl text-white/80">
-                                Sedekah Anda disalurkan langsung lewat Sahabat
-                                Berbagi. Anda akan diarahkan ke situs Sahabat
-                                Berbagi untuk berdonasi.
-                            </p>
-                        </div>
-                        <div className="flex flex-col gap-3">
-                            {donations.map((d) => (
-                                <a
-                                    key={d.url}
-                                    href={d.url}
-                                    {...EXTERNAL}
-                                    className={cn(
-                                        buttonVariants({ size: "lg" }),
-                                        CTA,
-                                        "h-auto min-h-12 w-full px-6 py-3 text-base whitespace-normal sm:w-fit",
-                                    )}
-                                    data-testid="donation-link"
-                                >
-                                    {d.label} <ArrowUpRightIcon />
-                                </a>
-                            ))}
-                        </div>
-                    </div>
-                </section>
-            ) : null}
         </>
     );
 }
