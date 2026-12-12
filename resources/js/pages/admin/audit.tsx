@@ -44,6 +44,8 @@ const ACTION_LABELS: Record<string, string> = {
   "rbac.permission_granted": "Izin peran ditambah",
   "rbac.permission_revoked": "Izin peran dicabut",
   "outlet.updated": "Pengaturan outlet diubah",
+  "outlet.opened": "Toko dibuka",
+  "outlet.closed": "Toko ditutup",
   "outlet_table.created": "Meja ditambahkan",
   "outlet_table.status_changed": "Status meja diubah",
   "outlet_table.renamed": "Nama meja diubah",

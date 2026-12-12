@@ -98,6 +98,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
         Route::post('/staff/outside-duty/{duty}/cancel', [StaffOutsideDutyController::class, 'cancel']);
         Route::get('/pos', [PosController::class, 'index']);
         Route::post('/pos/orders', [PosController::class, 'store']);
+        Route::post('/pos/store-open', [PosController::class, 'setOpen']);
         Route::get('/pos/orders', [PosOrderController::class, 'index']);
         Route::get('/pos/orders/{order}', [PosOrderController::class, 'show']);
         Route::get('/pos/orders/{order}/receipt', [PosOrderController::class, 'receipt']);

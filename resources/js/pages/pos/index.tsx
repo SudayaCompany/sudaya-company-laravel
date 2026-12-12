@@ -11,6 +11,7 @@ import {
   QrCodeIcon,
   SearchIcon,
   ShoppingCartIcon,
+  StoreIcon,
   Trash2Icon,
   TriangleAlertIcon,
   WalletIcon,
@@ -71,6 +72,7 @@ type Props = {
   products: StorefrontProduct[];
   canConfirmCash: boolean;
   cashSessionOpen: boolean;
+  storeOpen: boolean;
   qrisEnabled: boolean;
 };
 
@@ -85,7 +87,7 @@ function mergeLine(current: PosLine[], line: Omit<PosLine, "key">) {
 }
 
 /** Terminal kasir. Harga di layar perkiraan; harga sah dihitung order engine di server. */
-export default function PosPage({ outlet, outlets, categories, products, canConfirmCash, cashSessionOpen, qrisEnabled }: Props) {
+export default function PosPage({ outlet, outlets, categories, products, canConfirmCash, cashSessionOpen, storeOpen, qrisEnabled }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [picking, setPicking] = useState<StorefrontProduct | null>(null);
@@ -179,6 +181,7 @@ export default function PosPage({ outlet, outlets, categories, products, canConf
               <span className="text-sm text-muted-foreground">{outlet.name}</span>
             )}
             {canConfirmCash ? <CashStatus outletId={outlet.id} open={cashSessionOpen} /> : null}
+            <StoreStatus outletId={outlet.id} open={storeOpen} />
           </div>
 
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="group" aria-label="Kategori">
@@ -305,6 +308,34 @@ function CashStatus({ outletId, open }: { outletId: string; open: boolean }) {
       <WalletIcon className="size-4" aria-hidden />
       {open ? "Kas terbuka" : "Kas belum dibuka"}
     </Link>
+  );
+}
+
+function StoreStatus({ outletId, open }: { outletId: string; open: boolean }) {
+  return (
+    <ConfirmAction
+      title={open ? "Tutup toko?" : "Buka toko?"}
+      description={
+        open
+          ? "Menu dari QR meja, QR kasir, web, dan kiosk tidak bisa dibuka dan pelanggan tidak bisa memesan. Kasir tetap bisa mencatat pesanan."
+          : "Pelanggan bisa kembali memesan lewat QR, web, dan kiosk."
+      }
+      confirmLabel={open ? "Tutup toko" : "Buka toko"}
+      destructive={open}
+      onConfirm={() => router.post("/pos/store-open", { outletId, isOpen: !open }, { preserveScroll: true })}
+      trigger={
+        <button
+          type="button"
+          className={cn(
+            "flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm font-medium transition-colors",
+            open ? "border-success/40 bg-success/10 text-success-strong hover:bg-success/15" : "border-destructive/40 bg-destructive/10 text-destructive-strong hover:bg-destructive/15",
+          )}
+        >
+          <StoreIcon className="size-4" aria-hidden />
+          {open ? "Toko buka" : "Toko tutup"}
+        </button>
+      }
+    />
   );
 }
 

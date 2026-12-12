@@ -10,7 +10,7 @@ type Props = {
   table?: string | null;
   channel?: "qr_table" | "qr_counter" | "website";
   meeting?: boolean;
-  notice?: "scan" | "not_found" | "table_unknown";
+  notice?: "scan" | "not_found" | "table_unknown" | "closed";
   outletName?: string;
 };
 
@@ -23,6 +23,12 @@ export default function OrderPage({ storefront, table = null, channel = "website
         <Brand className="text-xl" />
         {notice === "scan" ? (
           <EmptyState icon={QrCodeIcon} title="Scan QR di outlet" description="Pindai kode QR di meja atau kasir Sudaya Coffee untuk melihat menu." />
+        ) : notice === "closed" ? (
+          <EmptyState
+            icon={StoreIcon}
+            title="Toko sedang tutup"
+            description={`${outletName ?? "Sudaya Coffee"} belum menerima pesanan saat ini. Silakan coba lagi nanti atau tanyakan staf.`}
+          />
         ) : notice === "table_unknown" ? (
           <EmptyState
             icon={TableIcon}

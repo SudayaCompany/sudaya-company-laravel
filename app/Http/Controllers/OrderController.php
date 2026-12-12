@@ -34,6 +34,9 @@ class OrderController
         if ($menu === null) {
             return Inertia::render('order/index', ['notice' => 'not_found']);
         }
+        if (! OutletSettings::isOpen($menu['outlet']['id'])) {
+            return Inertia::render('order/index', ['notice' => 'closed', 'outletName' => $menu['outlet']['name']]);
+        }
         // QR meja hanya sah untuk meja terdaftar dan aktif (EXT-026). Pemeriksaan ulang ada di checkout.
         if ($rawTable !== null && ($table === null || ! OutletSettings::isActiveTable($menu['outlet']['id'], $table))) {
             return Inertia::render('order/index', ['notice' => 'table_unknown', 'outletName' => $menu['outlet']['name']]);
@@ -58,6 +61,9 @@ class OrderController
     {
         $outletCode = is_string($request->query('outlet')) ? $request->query('outlet') : $storefront->defaultOutletCode();
         $menu = $outletCode === null ? null : $storefront->cached($outletCode);
+        if ($menu !== null && ! OutletSettings::isOpen($menu['outlet']['id'])) {
+            return Inertia::render('kiosk/index', ['notice' => 'closed']);
+        }
 
         return Inertia::render('kiosk/index', $menu === null
             ? ['notice' => $outletCode === null ? 'unconfigured' : 'not_found']

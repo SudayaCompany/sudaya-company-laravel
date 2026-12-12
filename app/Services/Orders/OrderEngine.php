@@ -39,7 +39,7 @@ final class OrderEngine
 
     public const ORDER_PAGE_SIZE = 25;
 
-    private const OUTLET_COLUMNS = ['id', 'code', 'name', 'company_id', 'brand_id', 'timezone', 'order_number_prefix', 'pending_payment_ttl_minutes', 'is_active', 'qris_image_path', 'address'];
+    private const OUTLET_COLUMNS = ['id', 'code', 'name', 'company_id', 'brand_id', 'timezone', 'order_number_prefix', 'pending_payment_ttl_minutes', 'is_active', 'is_open', 'qris_image_path', 'address'];
 
     public function __construct(
         private AuditLogger $audit,
@@ -195,6 +195,10 @@ final class OrderEngine
             : $this->loadOutlet('code', strtoupper(trim($outlet['code'])));
         if ($row === null || ! $row->is_active) {
             throw new AccessException('invalid', 'Outlet tidak ditemukan atau sedang tutup.');
+        }
+        // Toko ditutup kasir/admin: pesanan pelanggan ditolak, kasir tetap bisa mencatat di POS.
+        if (! $isPos && ! $row->is_open) {
+            throw new AccessException('invalid', 'Toko sedang tutup dan belum menerima pesanan. Silakan tanyakan kasir.');
         }
         // Belum ada payment gateway (EXT-001): tunai di kasir, atau QRIS statis milik outlet yang
         // gambarnya diunggah admin — pembayaran QRIS dikonfirmasi manual oleh kasir.

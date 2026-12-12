@@ -11,6 +11,7 @@ use App\Services\Orders\Apiqris;
 use App\Services\Orders\OrderEngine;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\Qris;
+use App\Services\Outlets\OutletSettings;
 use App\Support\Access\AccessScope;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
@@ -38,8 +39,18 @@ class PosController
             'products' => $menu['products'] ?? [],
             'canConfirmCash' => $request->user()->can('payment.confirm_cash', AccessScope::outlet($outlet['id'])),
             'cashSessionOpen' => CashSessions::hasOpen($outlet['id']),
+            'storeOpen' => OutletSettings::isOpen($outlet['id']),
             'qrisEnabled' => DB::table('outlets')->where('id', $outlet['id'])->whereNotNull('qris_image_path')->exists(),
         ]);
+    }
+
+    /** Buka/tutup toko: saat tutup, menu QR tidak bisa dibuka dan pesanan pelanggan ditolak. */
+    public function setOpen(Request $request, OutletSettings $settings): RedirectResponse
+    {
+        $result = $settings->setOpen($request->user(), $request->input('outletId'), $request->input('isOpen'), AuditContext::fromRequest($request));
+        Inertia::flash('success', $result['isOpen'] ? 'Toko dibuka. Pelanggan bisa memesan lewat QR.' : 'Toko ditutup. Pesanan lewat QR dihentikan.');
+
+        return back();
     }
 
     /**

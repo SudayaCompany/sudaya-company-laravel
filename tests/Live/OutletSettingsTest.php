@@ -119,6 +119,27 @@ class OutletSettingsTest extends LiveTestCase
         $this->assertMatchesRegularExpression('/^KMG-\d{3}$/', $paid['orderNumber']);
     }
 
+    public function test_tutup_toko_menolak_pesanan_pelanggan_tapi_pos_tetap_bisa(): void
+    {
+        $A = static::$fixture['A'];
+        // Kasir boleh menutup; company lain tidak.
+        $this->expectAccess('not_found', fn () => $this->settings()->setOpen($this->actor('superB'), $this->outletId(), false, $this->audit()));
+        $this->assertSame(['isOpen' => false], $this->settings()->setOpen($this->actor('cashierA'), $this->outletId(), false, $this->audit()));
+        $this->assertFalse(OutletSettings::isOpen($this->outletId()));
+        $this->assertSame(1, $this->ctx()->countAudit($A['id'], 'outlet.closed', $this->outletId()));
+
+        $this->expectAccess('invalid', fn () => $this->checkout('website', ['type' => 'takeaway']), '/sedang tutup/');
+        $this->get('/order?outlet='.$A['outletCode'])->assertInertia(fn ($page) => $page->where('notice', 'closed')->missing('storefront'));
+        $pos = app(OrderEngine::class)->create('pos', ['id' => $this->outletId()], $this->actor('cashierA'), [
+            'idempotencyKey' => (string) Str::uuid(), 'type' => 'takeaway', 'paymentMethod' => 'cash',
+            'lines' => [['productId' => static::$fixture['tea'], 'modifierIds' => [], 'quantity' => 1]],
+        ], $this->audit());
+        $this->assertNotEmpty($pos['orderId']);
+
+        $this->settings()->setOpen($this->actor('adminA'), $this->outletId(), true, $this->audit());
+        $this->assertNotEmpty($this->checkout('website', ['type' => 'takeaway'])['orderId']);
+    }
+
     public function test_nonaktifkan_lalu_aktifkan_outlet(): void
     {
         $code = static::$fixture['A']['outletCode'];

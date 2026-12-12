@@ -344,6 +344,46 @@ final class OutletSettings
         return ['qris' => $path !== null, 'autoAmount' => $newPayload !== null];
     }
 
+    /** Toko sedang menerima pesanan pelanggan (QR, web, kiosk). */
+    public static function isOpen(string $outletId): bool
+    {
+        return (bool) DB::table('outlets')->where('id', $outletId)->value('is_open');
+    }
+
+    /**
+     * Buka/tutup toko dari kasir: cukup `order.create` (kasir) atau `settings.manage` (admin) di outlet itu.
+     *
+     * @return array{isOpen: bool}
+     */
+    public function setOpen(User $actor, mixed $outletId, mixed $isOpen, AuditContext $context): array
+    {
+        if (! is_bool($isOpen)) {
+            throw new AccessException('invalid', 'Status toko tidak valid.');
+        }
+        $outlet = DB::table('outlets')->where('id', CatalogInput::uuid($outletId))->where('company_id', $actor->company_id)->where('is_active', true)->first(['id', 'company_id', 'brand_id', 'is_open'])
+            ?? throw new AccessException('not_found', 'Outlet tidak ditemukan.');
+        $scope = AccessScope::outlet($outlet->id);
+        if (! $actor->can('order.create', $scope) && ! $actor->can('settings.manage', $scope)) {
+            throw AccessException::forbidden();
+        }
+        if ((bool) $outlet->is_open !== $isOpen) {
+            DB::transaction(function () use ($actor, $outlet, $isOpen, $context) {
+                DB::table('outlets')->where('id', $outlet->id)->update(['is_open' => $isOpen, 'updated_at' => DB::raw('now()')]);
+                $this->audit->record([
+                    'company_id' => $outlet->company_id,
+                    'brand_id' => $outlet->brand_id,
+                    'outlet_id' => $outlet->id,
+                    'actor_id' => $actor->id,
+                    'action' => $isOpen ? 'outlet.opened' : 'outlet.closed',
+                    'entity_type' => 'outlet',
+                    'entity_id' => $outlet->id,
+                ], $context);
+            });
+        }
+
+        return ['isOpen' => $isOpen];
+    }
+
     private function load(User $actor, mixed $outletId): object
     {
         $id = CatalogInput::uuid($outletId);
