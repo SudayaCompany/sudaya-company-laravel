@@ -8,6 +8,7 @@ use App\Services\Orders\OrderEngine;
 use App\Support\Access\AccessScope;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -40,6 +41,12 @@ class PosOrderController
             'today' => $today,
             'list' => $this->orders->list($request->user(), $outlet, ['status' => self::VIEWS[$view], 'q' => $q, 'date' => $date, 'page' => $request->query('page', 1)]),
             'topic' => OrderEngine::outletTopic($outlet['id']),
+            // Open bill rapat: tagihan gabungan per ruang. Bayar hanya dari area kasir; dicek ulang di server.
+            'meetingBills' => $this->orders->meetingBills($request->user(), $outlet),
+            'meetingPay' => static::AREA === 'pos' && $request->user()->can('payment.confirm_cash', AccessScope::outlet($outlet['id'])) ? [
+                'cashSessionOpen' => CashSessions::hasOpen($outlet['id']),
+                'qris' => DB::table('outlets')->where('id', $outlet['id'])->value('qris_image_path') !== null,
+            ] : null,
         ]);
     }
 

@@ -555,6 +555,50 @@ final class OrderEngine
     }
 
     /**
+     * Open bill rapat (13 Desember 2026): pesanan meja rapat yang belum dibayar, digabung per ruang
+     * supaya kasir menutup satu tagihan sekaligus (OrderWorkflow::settleMeetingBill). Lintas tanggal:
+     * tagihan rapat boleh dibayar di hari lain.
+     *
+     * @param  array{id: string}  $outlet
+     * @return list<array{tableNumber: string, total: int, requestPending: bool, orders: list<array<string, mixed>>}>
+     */
+    public function meetingBills(User $actor, array $outlet): array
+    {
+        if (! $actor->can('order.view', AccessScope::outlet($outlet['id']))) {
+            throw AccessException::forbidden();
+        }
+
+        return DB::table('orders')
+            ->where('outlet_id', $outlet['id'])
+            ->where('company_id', $actor->company_id)
+            ->where('is_meeting', true)
+            ->where('payment_status', 'pending')
+            ->whereIn('status', OrderFlow::ACTIVE_QUEUE)
+            ->whereNotNull('table_number')
+            ->orderBy('created_at')->orderBy('id')
+            ->limit(OrderWorkflow::MEETING_BILL_MAX_ORDERS * 5)
+            ->get(['id', 'order_number', 'table_number', 'customer_name', 'customer_department', 'status', 'total', 'custom_request_status', 'created_at'])
+            ->groupBy('table_number')
+            // Satu kali bayar dibatasi; sisanya muncul sebagai tagihan berikutnya setelah yang ini lunas.
+            ->map(fn ($orders) => $orders->take(OrderWorkflow::MEETING_BILL_MAX_ORDERS))
+            ->map(fn ($orders, $table) => [
+                'tableNumber' => (string) $table,
+                'total' => (int) $orders->sum('total'),
+                'requestPending' => $orders->contains('custom_request_status', 'pending'),
+                'orders' => $orders->map(fn ($o) => [
+                    'id' => $o->id,
+                    'reference' => self::reference($o->id),
+                    'orderNumber' => $o->order_number,
+                    'customerName' => $o->customer_name,
+                    'customerDepartment' => $o->customer_department,
+                    'status' => $o->status,
+                    'total' => (int) $o->total,
+                    'createdAt' => $this->iso($o->created_at),
+                ])->values()->all(),
+            ])->values()->all();
+    }
+
+    /**
      * Pengajuan pembatalan pesanan lunas yang menunggu keputusan di satu outlet, terlama
      * dulu. `canDecide` hanya untuk menampilkan tombol; keputusan diperiksa ulang di server.
      *

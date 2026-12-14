@@ -42,6 +42,16 @@ class OrderActionController
         return back();
     }
 
+    /** Open bill rapat: satu pembayaran untuk semua pesanan belum lunas dari satu ruang rapat. */
+    public function payMeetingBill(Request $request): RedirectResponse
+    {
+        $paid = $this->workflow->settleMeetingBill($request->user(), $request->only(['orderIds', 'method', 'tenderedAmount']), AuditContext::fromRequest($request));
+        Inertia::flash('success', "Tagihan rapat {$paid['tableNumber']} lunas: {$paid['count']} pesanan, ".Money::rupiah($paid['total'])
+            .($paid['change'] === null ? ' (QRIS).' : ', kembalian '.Money::rupiah($paid['change']).'.'));
+
+        return back();
+    }
+
     /** Permintaan di luar menu: kasir mengisi harga (atau tidak tersedia) sebelum pembayaran diterima. */
     public function customRequest(Request $request, string $order): RedirectResponse
     {

@@ -104,6 +104,8 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
         Route::get('/pos/orders/{order}/receipt', [PosOrderController::class, 'receipt']);
         Route::post('/pos/orders/{order}/pay', [OrderActionController::class, 'pay']);
         Route::post('/pos/orders/{order}/confirm-qris', [OrderActionController::class, 'confirmQris']);
+        // Open bill rapat (13 Desember 2026): satu pembayaran untuk semua pesanan satu ruang rapat.
+        Route::post('/pos/meeting-bills/pay', [OrderActionController::class, 'payMeetingBill']);
         // Harga permintaan di luar menu diisi kasir sebelum pembayaran (keputusan owner 17 November 2026).
         Route::post('/pos/orders/{order}/custom-request', [OrderActionController::class, 'customRequest']);
         Route::post('/pos/orders/{order}/cancel', [OrderActionController::class, 'cancel']);

@@ -27,6 +27,9 @@ final class OrderWorkflow
 
     public const REQUEST_PRICE_MESSAGE = 'Isi dulu harga permintaan di luar menu. Pembayaran baru bisa diterima setelah totalnya final.';
 
+    /** Batas pesanan dalam satu pembayaran open bill rapat. */
+    public const MEETING_BILL_MAX_ORDERS = 100;
+
     public function __construct(private AuditLogger $audit) {}
 
     // --- Pembayaran dan antrean -------------------------------------------------------
@@ -68,6 +71,58 @@ final class OrderWorkflow
         }
 
         return $this->settle($actor, $order, 'qris', null, $context);
+    }
+
+    /**
+     * Open bill rapat (13 Desember 2026): semua pesanan belum lunas dari satu QR ruang rapat dilunasi
+     * dalam satu pembayaran. Kasir mengirim daftar pesanan yang ia lihat; pesanan yang masuk sesudahnya
+     * tidak ikut terbayar diam-diam. Satu transaksi: salah satu gagal → tidak ada yang lunas.
+     * Pembayaran dicatat per pesanan (uang pas); kembalian dihitung dari total gabungan.
+     *
+     * @return array{tableNumber: string, count: int, total: int, change: ?int}
+     */
+    public function settleMeetingBill(User $actor, array $raw, AuditContext $context): array
+    {
+        $ids = $raw['orderIds'] ?? null;
+        if (! is_array($ids) || $ids === [] || count($ids) > self::MEETING_BILL_MAX_ORDERS) {
+            throw new AccessException('invalid', 'Tagihan rapat tidak valid.');
+        }
+        $ids = array_values(array_unique(array_map(fn ($id) => CatalogInput::uuid($id), $ids)));
+        $method = $raw['method'] ?? null;
+        if (! in_array($method, ['cash', 'qris'], true)) {
+            throw new AccessException('invalid', 'Pilih metode pembayaran.');
+        }
+        $tendered = $method === 'cash' ? Money::amount($raw['tenderedAmount'] ?? null, 'Uang diterima', max: 100_000_000) : null;
+
+        return DB::transaction(function () use ($actor, $ids, $method, $tendered, $context) {
+            // Urut id: dua kasir yang menutup tagihan yang sama mengunci dengan urutan sama (tanpa deadlock).
+            $orders = DB::table('orders')->whereIn('id', $ids)->where('company_id', $actor->company_id)->orderBy('id')->lockForUpdate()->get();
+            $first = $orders->first();
+            $sameBill = $first !== null && $orders->count() === count($ids) && $orders->every(fn ($o) => $o->is_meeting
+                && $o->payment_status === 'pending' && $o->outlet_id === $first->outlet_id && $o->table_number === $first->table_number);
+            if (! $sameBill) {
+                throw new AccessException('conflict', 'Tagihan rapat sudah berubah. Muat ulang lalu coba lagi.');
+            }
+            $this->assertAt($actor, 'payment.confirm_cash', $first->outlet_id);
+            if ($method === 'qris' && DB::table('outlets')->where('id', $first->outlet_id)->value('qris_image_path') === null) {
+                throw new AccessException('invalid', 'QRIS belum diatur untuk outlet ini.');
+            }
+            $total = (int) $orders->sum('total');
+            if ($method === 'cash' && $tendered < $total) {
+                throw new AccessException('invalid', 'Uang diterima kurang dari total '.Money::rupiah($total).'.');
+            }
+            foreach ($orders as $order) {
+                $this->settle($actor, $order, $method, $method === 'cash' ? (int) $order->total : null, $context);
+            }
+            $change = $method === 'cash' ? $tendered - $total : null;
+            $this->audit->record([
+                'company_id' => $first->company_id, 'brand_id' => $first->brand_id, 'outlet_id' => $first->outlet_id, 'actor_id' => $actor->id,
+                'action' => 'payment.meeting_bill_settled', 'entity_type' => 'outlet', 'entity_id' => $first->outlet_id,
+                'after' => ['tableNumber' => $first->table_number, 'orders' => $orders->count(), 'method' => $method, 'amount' => $total, 'tendered' => $tendered, 'change' => $change],
+            ], $context);
+
+            return ['tableNumber' => $first->table_number, 'count' => $orders->count(), 'total' => $total, 'change' => $change];
+        });
     }
 
     /**

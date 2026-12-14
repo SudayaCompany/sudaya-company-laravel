@@ -277,4 +277,38 @@ class DeskFlowTest extends ServerTestCase
         $this->flash($admin, $admin->post("/admin/outlet-tables/{$tableId}", ['isMeeting' => false], method: 'PATCH'));
         $this->assertFalse((bool) DB::table('outlet_tables')->where('id', $tableId)->value('is_meeting'));
     }
+
+    /** Open bill rapat (13 Desember 2026): semua pesanan satu ruang rapat dilunasi dalam satu pembayaran. */
+    public function test_open_bill_rapat_dilunasi_satu_kali_bayar(): void
+    {
+        $A = $this->f('A');
+        DB::table('outlet_tables')->insert(['company_id' => $A['id'], 'outlet_id' => $A['outletId'], 'number' => 'RUANG RAPAT 2', 'is_meeting' => true]);
+        $meeting = ['tableNumber' => 'RUANG RAPAT 2', 'floor' => null, 'area' => null, 'paymentMethod' => 'cash', 'customRequest' => null];
+        $ids = [
+            $this->checkout($this->browser(), $meeting)['orderId'],
+            $this->checkout($this->browser(), [...$meeting, 'customerName' => 'Budi'])['orderId'],
+        ];
+
+        $cashier = $this->login($this->f('cashier'));
+        $bills = fn () => collect(Browser::page($cashier->get('/pos/orders'))['props']['meetingBills'])->firstWhere('tableNumber', 'RUANG RAPAT 2');
+        $bill = $bills();
+        $this->assertSame([96_000, false], [$bill['total'], $bill['requestPending']]);
+        $this->assertEqualsCanonicalizing($ids, array_column($bill['orders'], 'id'));
+
+        // Uang kurang dari total gabungan: ditolak, tidak ada pesanan yang lunas sebagian.
+        $short = $this->flash($cashier, $cashier->post('/pos/meeting-bills/pay', ['orderIds' => $ids, 'method' => 'cash', 'tenderedAmount' => 90_000]));
+        $this->assertStringContainsString('kurang dari total', $short['error'] ?? '');
+        $this->assertSame(2, DB::table('orders')->whereIn('id', $ids)->where('payment_status', 'pending')->count());
+
+        $cashier->get('/pos/orders');
+        $paid = $this->flash($cashier, $cashier->post('/pos/meeting-bills/pay', ['orderIds' => $ids, 'method' => 'cash', 'tenderedAmount' => 100_000]));
+        $this->assertStringContainsString('2 pesanan', $paid['success'] ?? json_encode($paid));
+        $this->assertSame(2, DB::table('orders')->whereIn('id', $ids)->where('payment_status', 'paid')->count());
+        $this->assertSame(96_000, (int) DB::table('payments')->whereIn('order_id', $ids)->where('status', 'paid')->where('method', 'cash')->whereNotNull('cash_session_id')->sum('amount'));
+        $this->assertNull($bills(), 'tagihan yang sudah lunas hilang dari daftar');
+
+        // Tagihan yang sudah berubah (sudah lunas) tidak bisa dibayar dua kali.
+        $again = $this->flash($cashier, $cashier->post('/pos/meeting-bills/pay', ['orderIds' => $ids, 'method' => 'cash', 'tenderedAmount' => 100_000]));
+        $this->assertStringContainsString('sudah berubah', $again['error'] ?? '');
+    }
 }

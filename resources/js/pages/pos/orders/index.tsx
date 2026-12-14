@@ -3,6 +3,7 @@ import { ChevronLeftIcon, ChevronRightIcon, ReceiptTextIcon } from "lucide-react
 
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/orders/live-refresh";
+import { MeetingBills, type MeetingBill, type MeetingPay } from "@/components/orders/meeting-bills";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/order-parts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,8 @@ type Props = {
   q: string | null;
   date: string;
   today: string;
+  meetingBills: MeetingBill[];
+  meetingPay: MeetingPay;
   list: { rows: Row[]; total: number; page: number; pageCount: number; counts: Record<Props["view"], number> };
 };
 
@@ -54,7 +57,7 @@ function query(params: Record<string, string | number | null | undefined>) {
   return text ? `?${text}` : "";
 }
 
-export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, date, today, list, topic }: Props) {
+export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, date, today, list, topic, meetingBills, meetingPay }: Props) {
   const base = `${areaBase(area)}/orders`;
   const time = new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: outlet.timezone });
   const isToday = date === today;
@@ -81,7 +84,7 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
               </Button>
             )}
           </div>
-          <LiveRefresh topic={topic} only={["list"]} />
+          <LiveRefresh topic={topic} only={["list", "meetingBills", "meetingPay"]} />
           {outlets.length > 1 ? (
             <NativeSelect aria-label="Outlet" value={outlet.id} onChange={(e) => router.visit(`${base}${query({ outlet: e.target.value, view, date: dateParam })}`)}>
               {outlets.map((o) => (
@@ -92,6 +95,8 @@ export default function PosOrdersPage({ area = "pos", outlet, outlets, view, q, 
             </NativeSelect>
           ) : null}
         </div>
+
+        <MeetingBills bills={meetingBills} pay={meetingPay} ordersBase={base} outletId={outlet.id} />
 
         <div className="flex flex-wrap items-center gap-2">
           {VIEWS.map((v) => (
