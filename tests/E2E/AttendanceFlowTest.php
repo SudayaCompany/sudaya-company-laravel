@@ -153,6 +153,9 @@ class AttendanceFlowTest extends ServerTestCase
         $report = Browser::page($owner->get('/admin/attendance/reports'));
         $this->assertSame('admin/attendance/reports', $report['component']);
         $this->assertSame(2, collect($report['props']['report']['rows'])->firstWhere('fullName', 'Karyawan Kasir E2E')['days']);
+        $detail = Browser::page($owner->get('/admin/attendance/reports/'.$this->f('employee')));
+        $this->assertSame(['admin/attendance/employee-report', 'Karyawan Kasir E2E'], [$detail['component'], $detail['props']['report']['employee']['fullName']]);
+        $this->assertSame(404, $owner->get('/admin/attendance/reports/bukan-karyawan')->getStatusCode());
         $export = $owner->get('/admin/attendance/reports/export');
         $this->assertSame(200, $export->getStatusCode());
         $this->assertSame('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $export->getHeaderLine('Content-Type'));

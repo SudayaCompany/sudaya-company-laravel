@@ -148,6 +148,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::get('/attendance', [AttendanceController::class, 'index']);
             Route::get('/attendance/reports', [AttendanceController::class, 'reports']);
             Route::get('/attendance/reports/export', [AttendanceController::class, 'export']);
+            Route::get('/attendance/reports/{employee}', [AttendanceController::class, 'employeeReport']);
             Route::get('/attendance/settings', [AttendanceController::class, 'settings']);
             Route::post('/attendance/settings/outlets/{outlet}', [AttendanceController::class, 'updateGeofence']);
             Route::post('/attendance/settings/accuracy', [AttendanceController::class, 'updateAccuracy']);

@@ -93,6 +93,24 @@ class AttendanceController
         ]);
     }
 
+    /** Rincian absen per hari satu karyawan pada rentang rekap yang sama. */
+    public function employeeReport(Request $request, string $employee): Response
+    {
+        [, $outlet] = $this->outlet($request, 'report.attendance');
+        [$from, $to] = $this->range($request, $outlet['timezone']);
+        try {
+            $report = $this->attendance->employeeReport($request->user(), $outlet, strtolower($employee), $from, $to);
+        } catch (AccessException $error) {
+            abort_if($error->reason === 'not_found', 404);
+            throw $error;
+        }
+
+        return Inertia::render('admin/attendance/employee-report', [
+            'outlet' => ['id' => $outlet['id'], 'name' => $outlet['name'], 'timezone' => $outlet['timezone']],
+            'report' => $report,
+        ]);
+    }
+
     public function export(Request $request): SymfonyResponse
     {
         [, $outlet] = $this->outlet($request, 'report.attendance');

@@ -1,4 +1,4 @@
-import { Head, router } from "@inertiajs/react";
+import { Head, Link, router } from "@inertiajs/react";
 import { FileSpreadsheetIcon, UsersIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/empty-state";
@@ -13,11 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AdminLayout } from "@/layouts/admin-layout";
 import { formatDateRange, formatMinutes } from "@/lib/attendance";
 
-type Row = { id: string; code: string; fullName: string; position: string | null; isActive: boolean; days: number; sessions: number; minutes: number; minMinutes: number; extraMinutes: number; shortMinutes: number; lateDays: number; lateMinutes: number; manual: number; incomplete: number; outside: number };
+export type ReportRow = { id: string; code: string; fullName: string; position: string | null; isActive: boolean; days: number; sessions: number; minutes: number; minMinutes: number; extraMinutes: number; shortMinutes: number; lateDays: number; lateMinutes: number; manual: number; incomplete: number; outside: number };
 type Props = {
   outlets: { id: string; name: string }[];
   outlet: { id: string; name: string };
-  report: { from: string; to: string; period: string; minMinutes: number; rows: Row[] };
+  report: { from: string; to: string; period: string; minMinutes: number; rows: ReportRow[] };
 };
 
 export default function AttendanceReports({ outlets, outlet, report }: Props) {
@@ -90,7 +90,13 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
                   <TableRow key={r.id}>
                     <TableCell>
                       <span className="block font-medium">
-                        {r.fullName} {r.isActive ? null : <Badge variant="outline">Nonaktif</Badge>}
+                        <Link
+                          href={`/admin/attendance/reports/${r.id}?outlet=${outlet.id}&from=${report.from}&to=${report.to}`}
+                          className="text-brand-strong underline-offset-4 hover:underline focus-visible:underline"
+                        >
+                          {r.fullName}
+                        </Link>{" "}
+                        {r.isActive ? null : <Badge variant="outline">Nonaktif</Badge>}
                       </span>
                       <span className="block text-xs text-muted-foreground">
                         {r.code}
@@ -114,7 +120,7 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
         </Card>
       )}
       <p className="text-xs text-muted-foreground">
-        Total kerja = jumlah selisih absen masuk dan pulang. Minimum = {formatMinutes(report.minMinutes)} per hari hadir. Lebih dan kurang dihitung per hari, tidak
+        Klik nama karyawan untuk melihat absennya per hari. Total kerja = jumlah selisih absen masuk dan pulang. Minimum = {formatMinutes(report.minMinutes)} per hari hadir. Lebih dan kurang dihitung per hari, tidak
         saling menutupi. Hari yang belum absen pulang belum dihitung. Koreksi = sesi yang dicatat lewat pengajuan koreksi
         yang disetujui. Tugas luar = sesi absen saat tugas luar disetujui. File ekspor berisi rekap dan detail jam masuk/pulang tiap sesi untuk
         payroll.

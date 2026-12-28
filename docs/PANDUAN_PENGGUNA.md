@@ -60,7 +60,7 @@ Menu **Pesanan** dan **Keuangan → Kas** di area admin hanya untuk memantau. Ba
 ### Ekspor
 - **Menu → Ekspor ke spreadsheet**: daftar menu, harga, varian, dan ketersediaan per outlet (file `.xlsx`, terbuka di Excel atau Google Sheets).
 - **Laporan penjualan → Ekspor ke spreadsheet**: ringkasan, harian, menu terlaris, kategori, per jam, dan metode bayar dalam satu file.
-- **Rekap absensi → Ekspor ke spreadsheet**: hari hadir, total jam kerja, jam minimum, lebih/kurang, telat, koreksi, dan sesi tugas luar per karyawan, ditambah sheet **Detail absen** (jam masuk dan pulang tiap sesi) untuk payroll. Jam kerja standar 08.30–17.00 (minimal 8 jam 30 menit per hari, istirahat tidak dipotong), diubah Super Admin di **Pengaturan absen**. Rekap dihitung per **periode cut off**: mis. cut off tanggal 25, periode Desember = 26 November–25 Desember. Tanggal cut off diatur di halaman yang sama (awal: akhir bulan).
+- **Rekap absensi → Ekspor ke spreadsheet**: hari hadir, total jam kerja, jam minimum, lebih/kurang, telat, koreksi, dan sesi tugas luar per karyawan, ditambah sheet **Detail absen** (jam masuk dan pulang tiap sesi) untuk payroll. Jam kerja standar 08.30–17.00 (minimal 8 jam 30 menit per hari, istirahat tidak dipotong), diubah Super Admin di **Pengaturan absen**. Rekap dihitung per **periode cut off**: mis. cut off tanggal 25, periode Desember = 26 November–25 Desember. Tanggal cut off diatur di halaman yang sama (awal: akhir bulan). Klik nama karyawan di rekap untuk melihat absennya per hari, termasuk tanggal tanpa absen.
 
 ## 3. Super Admin: persiapan sebelum outlet buka
 

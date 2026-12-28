@@ -170,6 +170,44 @@ final class AttendanceAdmin
         ];
     }
 
+    /**
+     * Rincian rekap satu karyawan per tanggal, termasuk tanggal tanpa absen, sampai hari ini.
+     * Izin, batas rentang, dan totalnya sama dengan rekap outlet.
+     *
+     * @param  array{id: string, timezone: string}  $outlet
+     */
+    public function employeeReport(User $actor, array $outlet, string $employeeId, string $from, string $to): array
+    {
+        $report = $this->report($actor, $outlet, $from, $to);
+        $row = collect($report['rows'])->firstWhere('id', $employeeId) ?? throw AccessException::notFound();
+        $settings = $this->engine->settings($actor->company_id);
+        $sessions = DB::table('attendances')
+            ->where('employee_id', $row['id'])
+            ->where('outlet_id', $outlet['id'])
+            ->whereBetween('business_date', [$report['from'], $report['to']])
+            ->orderBy('check_in_at')
+            ->get(['id', 'business_date', 'check_in_at', 'check_out_at', 'working_minutes', 'check_in_method', 'check_out_method', 'outside_duty_request_id'])
+            ->groupBy('business_date');
+        $last = min($report['to'], CarbonImmutable::now($outlet['timezone'])->toDateString());
+        $days = [];
+        for ($date = CarbonImmutable::parse($report['from']); $date->toDateString() <= $last; $date = $date->addDay()) {
+            $mine = $sessions[$date->toDateString()] ?? null;
+            $days[] = [
+                'date' => $date->toDateString(),
+                'day' => $mine === null ? null : AttendanceEngine::day($mine, $outlet['timezone'], $settings),
+                'sessions' => $mine === null ? [] : $mine->map(fn ($s) => [
+                    'id' => $s->id,
+                    'checkInAt' => AttendanceEngine::iso($s->check_in_at),
+                    'checkOutAt' => AttendanceEngine::iso($s->check_out_at),
+                    'manual' => $s->check_in_method === 'manual_correction' || $s->check_out_method === 'manual_correction',
+                    'outside' => $s->outside_duty_request_id !== null,
+                ])->all(),
+            ];
+        }
+
+        return ['from' => $report['from'], 'to' => $report['to'], 'period' => $report['period'], 'employee' => $row, 'days' => $days];
+    }
+
     /** @return array{filename: string, bytes: string} */
     public function exportReport(User $actor, array $outlet, string $from, string $to): array
     {

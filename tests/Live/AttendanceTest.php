@@ -688,6 +688,17 @@ class AttendanceTest extends LiveTestCase
         $report = $admin->report($this->actor('ownerA'), $outlet, $from, $to);
         $this->assertSame(['2026-11', 2], [$report['period'], collect($report['rows'])->firstWhere('id', $employee)['days']]);
         $this->assertSame('', $admin->report($this->actor('ownerA'), $outlet, '2026-11-01', $to)['period']);
+
+        // Rincian harian: semua tanggal periode tampil, tanggal tanpa absen kosong, hari mendatang tidak ikut.
+        $detail = $admin->employeeReport($this->actor('ownerA'), $outlet, $employee, $from, $to);
+        $days = collect($detail['days'])->keyBy('date');
+        $this->assertSame([31, 2, 510], [$days->count(), $days->whereNotNull('day')->count(), $days['2026-10-26']['day']['minutes']]);
+        $this->assertSame([null, []], [$days['2026-10-27']['day'], $days['2026-10-27']['sessions']]);
+        $today = substr($this->local('now'), 0, 10);
+        $upcoming = $admin->employeeReport($this->actor('ownerA'), $outlet, $employee, $today, substr($this->local('+5 days'), 0, 10));
+        $this->assertSame([$today], array_column($upcoming['days'], 'date'));
+        $this->expectAccess('forbidden', fn () => $admin->employeeReport($this->actor('cashierA'), $outlet, $employee, $from, $to));
+        $this->expectAccess('not_found', fn () => $admin->employeeReport($this->actor('ownerA'), $outlet, static::$fixture['empB'], $from, $to));
         $admin->updateWorkHours($this->actor('adminA'), [...$hours, 'cutoffDay' => '31'], $this->audit());
     }
 }
