@@ -7,7 +7,6 @@ use App\Services\Attendance\AttendanceAdmin;
 use App\Services\Attendance\AttendanceInput;
 use App\Services\Attendance\OutsideDuty;
 use App\Services\Audit\AuditContext;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -129,6 +128,14 @@ class AttendanceController
         return back();
     }
 
+    public function updateWorkHours(Request $request): RedirectResponse
+    {
+        $this->attendance->updateWorkHours($request->user(), $request->only(['workStart', 'workEnd', 'cutoffDay']), AuditContext::fromRequest($request));
+        Inertia::flash('success', 'Jam kerja dan cut off tersimpan.');
+
+        return back();
+    }
+
     /** @return array{0: list<array<string, mixed>>, 1: array<string, mixed>} */
     private function outlet(Request $request, string $permission): array
     {
@@ -140,14 +147,18 @@ class AttendanceController
         return [$outlets, $outlet];
     }
 
-    /** Default bulan berjalan (zona waktu outlet). */
+    /** Periode cut off (`period`=YYYY-MM), rentang tanggal sendiri, atau periode berjalan (zona waktu outlet). */
     private function range(Request $request, string $timezone): array
     {
-        $now = CarbonImmutable::now($timezone);
+        $month = AttendanceInput::month($request->query('period'));
+        $period = $this->attendance->period($request->user(), $month, $timezone);
+        if ($month !== null) {
+            return $period;
+        }
 
         return [
-            AttendanceInput::date($request->query('from')) ?? $now->startOfMonth()->toDateString(),
-            AttendanceInput::date($request->query('to')) ?? $now->toDateString(),
+            AttendanceInput::date($request->query('from')) ?? $period[0],
+            AttendanceInput::date($request->query('to')) ?? $period[1],
         ];
     }
 }

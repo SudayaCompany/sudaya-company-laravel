@@ -23,7 +23,7 @@ import { InstallApp } from "@/components/install-app";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { checkLocation, currentPosition, formatMinutes, shrinkPhoto, type LocationCheck, type Position } from "@/lib/attendance";
+import { checkLocation, currentPosition, formatMinutes, shrinkPhoto, workDayNote, type LocationCheck, type Position, type WorkDay } from "@/lib/attendance";
 import { useInlineFlashError } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 import { StaffShell } from "@/layouts/staff-shell";
@@ -42,11 +42,17 @@ type Employee = {
 type Session = { id: string; checkInAt: string | null; checkOutAt: string | null; workingMinutes: number | null; manual: boolean };
 type Props = {
   employee: Employee | null;
-  settings: { maxAccuracy: number; policyVersion: string };
+  settings: { maxAccuracy: number; policyVersion: string; workStart: string; workEnd: string; minMinutes: number };
   businessDate?: string;
   /** Sudah absen masuk sendiri hari ini (sesi hasil koreksi tidak dihitung). */
   checkedInToday?: boolean;
   open?: { id: string; checkInAt: string | null; businessDate: string; fromEarlierDay: boolean } | null;
+  /** Jam kerja sesi yang berjalan, atau hari ini bila sudah pulang. */
+  day?: WorkDay | null;
+  /** Tanggal yang lupa absen pulang; hanya bisa ditutup lewat pengajuan. */
+  unfinishedDates?: string[];
+  /** Periode rekap (YYYY-MM) yang memuat tanggal pertama di atas. */
+  unfinishedMonth?: string | null;
   today?: Session[];
   pendingCorrections?: number;
   outsideDuty?: { location: string; endsAt: string | null } | null;
@@ -79,7 +85,7 @@ function useElapsed(since: string | null | undefined) {
   return since ? Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000)) : null;
 }
 
-export default function StaffAttendance({ employee, settings, checkedInToday = false, open = null, today = [], pendingCorrections = 0, outsideDuty = null, face = null }: Props) {
+export default function StaffAttendance({ employee, settings, checkedInToday = false, open = null, day = null, unfinishedDates = [], unfinishedMonth = null, today = [], pendingCorrections = 0, outsideDuty = null, face = null }: Props) {
   useInlineFlashError();
   const fileInput = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
@@ -218,8 +224,15 @@ export default function StaffAttendance({ employee, settings, checkedInToday = f
             ? `Masuk ${clock(open.checkInAt)} · ${formatMinutes(elapsed)}`
             : doneToday
               ? `Total hari ini ${formatMinutes(today.reduce((sum, s) => sum + (s.workingMinutes ?? 0), 0))}`
-              : "Absen masuk saat mulai bertugas di outlet."}
+              : `Jam kerja ${settings.workStart}–${settings.workEnd}, minimal ${formatMinutes(settings.minMinutes)}.`}
         </p>
+        {day && (open || doneToday) ? (
+          <p className="text-sm font-medium" data-testid="attendance-day">
+            {open
+              ? `${day.lateMinutes > 0 ? `Telat ${formatMinutes(day.lateMinutes)}. ` : ""}Pulang paling cepat pukul ${clock(day.dueOutAt)}.`
+              : workDayNote(day)}
+          </p>
+        ) : null}
       </section>
 
       {open?.fromEarlierDay ? (
@@ -227,6 +240,15 @@ export default function StaffAttendance({ employee, settings, checkedInToday = f
           Anda belum absen pulang dari tanggal {open.businessDate}. Absen pulang sekarang, atau ajukan koreksi jam pulang di{" "}
           <Link href="/staff/attendance/history" className="font-medium underline">
             Riwayat & koreksi
+          </Link>
+          .
+        </Notice>
+      ) : null}
+      {unfinishedDates.length > 0 ? (
+        <Notice tone="warning">
+          Anda lupa absen pulang tanggal {unfinishedDates.join(", ")}. Ajukan jam pulangnya di{" "}
+          <Link href={`/staff/attendance/history?ajukan=1&month=${unfinishedMonth}`} className="font-medium underline">
+            Riwayat absen
           </Link>
           .
         </Notice>

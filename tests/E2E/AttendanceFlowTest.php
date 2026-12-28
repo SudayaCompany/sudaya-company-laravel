@@ -83,7 +83,7 @@ class AttendanceFlowTest extends ServerTestCase
 
         $cashier->get('/staff/attendance');
         $flash = $this->flash($cashier, $cashier->multipart('/staff/attendance/check-in', $this->at(), $this->photo()));
-        $this->assertMatchesRegularExpression('/^Absen masuk tercatat pukul \d{2}\.\d{2}\. Selamat bekerja!$/', $flash['success'] ?? '');
+        $this->assertMatchesRegularExpression('/^Absen masuk tercatat pukul \d{2}\.\d{2}\.( Anda telat \d+ jam \d+ menit, pulang paling cepat pukul \d{2}\.\d{2}\.)? Selamat bekerja!$/', $flash['success'] ?? '');
         $open = Browser::page($cashier->get('/staff/attendance'))['props']['open'];
         $this->assertNotNull($open);
         $session = DB::table('attendances')->where('id', $open['id'])->first();
@@ -107,7 +107,7 @@ class AttendanceFlowTest extends ServerTestCase
 
         $cashier->get('/staff/attendance');
         $flash = $this->flash($cashier, $cashier->multipart('/staff/attendance/check-out', $this->at(-0.0001), $this->photo()));
-        $this->assertMatchesRegularExpression('/^Absen pulang tercatat pukul \d{2}\.\d{2}; total kerja 0 jam \d+ menit\. Terima kasih!$/', $flash['success'] ?? '');
+        $this->assertMatchesRegularExpression('/^Absen pulang tercatat pukul \d{2}\.\d{2}; total kerja 0 jam \d+ menit, kurang 8 jam \d+ menit dari minimal\. Terima kasih!$/', $flash['success'] ?? '');
         $this->assertSame('checked_out', DB::table('attendances')->where('id', $open['id'])->value('status'));
     }
 
@@ -165,6 +165,11 @@ class AttendanceFlowTest extends ServerTestCase
         $flash = $this->flash($admin, $admin->post('/admin/attendance/settings/outlets/'.$this->f('A')['outletId'], ['latitude' => (string) self::LAT, 'longitude' => (string) self::LNG, 'radius' => '35']));
         $this->assertSame('Lokasi absen outlet tersimpan.', $flash['success'] ?? null);
         $this->assertSame(35, (int) DB::table('outlets')->where('id', $this->f('A')['outletId'])->value('attendance_radius_meter'));
+        $admin->get('/admin/attendance/settings');
+        $flash = $this->flash($admin, $admin->post('/admin/attendance/settings/work-hours', ['workStart' => '08:30', 'workEnd' => '17:00', 'cutoffDay' => '25']));
+        $this->assertSame('Jam kerja dan cut off tersimpan.', $flash['success'] ?? null);
+        $period = Browser::page($owner->get('/admin/attendance/reports?period=2026-12'))['props']['report'];
+        $this->assertSame(['2026-11-26', '2026-12-25', '2026-12'], [$period['from'], $period['to'], $period['period']]);
 
         $admin->get('/admin/employees/create');
         $created = $admin->post('/admin/employees', ['employeeCode' => 'e2e-brs', 'fullName' => 'Barista Baru E2E', 'outletId' => $this->f('A')['outletId'], 'userId' => $this->f('barista')['id']]);
@@ -241,6 +246,8 @@ class AttendanceFlowTest extends ServerTestCase
 
         // Jendela tugas digeser ke sekarang (simulasi hari H; data test saja) lalu absen dari ±222 m.
         DB::table('outside_duty_requests')->where('id', $duty['requestId'])->update(['starts_at' => DB::raw("now() - interval '1 hour'"), 'ends_at' => DB::raw("now() + interval '2 hours'")]);
+        // Absen masuk sekali per hari: sesi dari test sebelumnya dipindah ke kemarin.
+        DB::table('attendances')->where('employee_id', $this->f('employee'))->update(['business_date' => DB::raw('business_date - 1')]);
         $state = Browser::page($cashier->get('/staff/attendance'))['props'];
         $this->assertSame('Gudang pusat E2E', $state['outsideDuty']['location']);
         $flash = $this->flash($cashier, $cashier->multipart('/staff/attendance/check-in', $this->at(0.002), $this->photo()));

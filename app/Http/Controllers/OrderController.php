@@ -18,6 +18,9 @@ class OrderController
     /** Hitung ulang keranjang per IP per menit (dipanggil tiap isi keranjang berubah). */
     private const QUOTE_LIMIT_PER_MINUTE = 300;
 
+    /** Cadangan bila IP tepercaya tidak diketahui (tanpa proxy tepercaya): per outlet. */
+    private const QUOTE_UNKNOWN_IP_PER_OUTLET = 300;
+
     public function show(Request $request, Storefront $storefront): Response
     {
         // QR meja: /order?outlet=SDY01&table=T03 (PRD §110).
@@ -82,7 +85,10 @@ class OrderController
         }
 
         $ip = ClientIp::trusted($request);
-        if ($ip !== null && ! $limits->consume([['key' => "quote:ip:{$ip}", 'limit' => self::QUOTE_LIMIT_PER_MINUTE, 'windowSeconds' => 60]])['ok']) {
+        $rules = $ip !== null
+            ? [['key' => "quote:ip:{$ip}", 'limit' => self::QUOTE_LIMIT_PER_MINUTE, 'windowSeconds' => 60]]
+            : [['key' => 'quote:outlet:'.strtoupper(trim($input['outlet'])), 'limit' => self::QUOTE_UNKNOWN_IP_PER_OUTLET, 'windowSeconds' => 60]];
+        if (! $limits->consume($rules)['ok']) {
             return response()->json(['ok' => false, 'error' => 'Terlalu banyak permintaan. Coba lagi sebentar lagi.'], 429);
         }
 

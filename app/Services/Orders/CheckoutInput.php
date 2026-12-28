@@ -87,8 +87,8 @@ final class CheckoutInput
         if ($rawLines === []) {
             self::fail('Keranjang masih kosong.');
         }
-        if (! $allowLargePosOrder && count($rawLines) > 50) {
-            self::fail('Maksimal 50 item per pesanan.');
+        if (count($rawLines) > ($allowLargePosOrder ? Pricing::MAX_POS_LINES : 50)) {
+            self::fail($allowLargePosOrder ? 'Maksimal '.Pricing::MAX_POS_LINES.' item per pesanan.' : 'Maksimal 50 item per pesanan.');
         }
         $lines = array_map(fn ($line) => self::line($line, $allowLargePosOrder), $rawLines);
 
@@ -203,7 +203,8 @@ final class CheckoutInput
             }
         }
         $quantity = $raw['quantity'] ?? null;
-        if (! is_int($quantity) || $quantity < 1 || (! $allowLargePosOrder && $quantity > Pricing::MAX_LINE_QUANTITY)) {
+        $maxQuantity = $allowLargePosOrder ? Pricing::MAX_POS_LINE_QUANTITY : Pricing::MAX_LINE_QUANTITY;
+        if (! is_int($quantity) || $quantity < 1 || $quantity > $maxQuantity) {
             self::fail('Input tidak valid.');
         }
 

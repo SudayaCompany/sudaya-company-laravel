@@ -41,7 +41,9 @@ class AttendanceController
     public function checkIn(Request $request): RedirectResponse
     {
         $result = $this->engine->checkIn($request->user(), $this->position($request), $request->file('photo'), AuditContext::fromRequest($request));
-        Inertia::flash('success', 'Absen masuk tercatat pukul '.$this->time($request, $result['checkInAt']).'. Selamat bekerja!');
+        $late = $result['lateMinutes'] === 0 ? ''
+            : ' Anda telat '.self::duration($result['lateMinutes']).', pulang paling cepat pukul '.$this->time($request, $result['dueOutAt']).'.';
+        Inertia::flash('success', 'Absen masuk tercatat pukul '.$this->time($request, $result['checkInAt']).".{$late} Selamat bekerja!");
 
         return back();
     }
@@ -49,9 +51,12 @@ class AttendanceController
     public function checkOut(Request $request): RedirectResponse
     {
         $result = $this->engine->checkOut($request->user(), $this->position($request), $request->file('photo'), AuditContext::fromRequest($request));
-        $hours = intdiv($result['workingMinutes'], 60);
-        $minutes = $result['workingMinutes'] % 60;
-        Inertia::flash('success', 'Absen pulang tercatat pukul '.$this->time($request, $result['checkOutAt'])."; total kerja {$hours} jam {$minutes} menit. Terima kasih!");
+        $difference = match (true) {
+            $result['shortMinutes'] > 0 => ', kurang '.self::duration($result['shortMinutes']).' dari minimal',
+            $result['extraMinutes'] > 0 => ', lebih '.self::duration($result['extraMinutes']).' dari minimal',
+            default => '',
+        };
+        Inertia::flash('success', 'Absen pulang tercatat pukul '.$this->time($request, $result['checkOutAt']).'; total kerja '.self::duration($result['workingMinutes']).$difference.'. Terima kasih!');
 
         return back();
     }
@@ -73,6 +78,11 @@ class AttendanceController
     private function position(Request $request): array
     {
         return $request->only(['latitude', 'longitude', 'accuracy', 'ageMs']);
+    }
+
+    private static function duration(int $minutes): string
+    {
+        return intdiv($minutes, 60).' jam '.($minutes % 60).' menit';
     }
 
     private function time(Request $request, ?string $iso): string

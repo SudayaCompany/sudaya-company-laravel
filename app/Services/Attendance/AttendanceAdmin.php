@@ -57,13 +57,14 @@ final class AttendanceAdmin
             ->where('outlet_id', $outlet['id'])
             ->where('business_date', $date)
             ->orderBy('check_in_at')
-            ->get(['id', 'employee_id', 'check_in_at', 'check_out_at', 'working_minutes', 'check_in_method', 'check_out_method',
+            ->get(['id', 'employee_id', 'business_date', 'check_in_at', 'check_out_at', 'working_minutes', 'check_in_method', 'check_out_method',
                 'check_in_distance_meter', 'check_out_distance_meter', 'check_in_accuracy_meter', 'check_in_photo_path', 'check_out_photo_path'])
             ->groupBy('employee_id');
 
         $faces = DB::table('face_enrollments')->whereIn('employee_id', $employees->pluck('id'))
             ->where('provider', AttendanceEngine::FACE_PROVIDER)->whereNull('revoked_at')->pluck('employee_id')->flip();
-        $rows = $employees->map(function ($e) use ($sessions, $faces) {
+        $settings = $this->engine->settings($actor->company_id);
+        $rows = $employees->map(function ($e) use ($sessions, $faces, $outlet, $settings) {
             $mine = ($sessions[$e->id] ?? collect())->values();
             $open = $mine->first(fn ($s) => $s->check_out_at === null);
 
@@ -74,7 +75,7 @@ final class AttendanceAdmin
                 'hasFace' => isset($faces[$e->id]),
                 'position' => $e->position,
                 'status' => $open !== null ? 'working' : ($mine->isEmpty() ? 'absent' : 'done'),
-                'minutes' => (int) $mine->sum('working_minutes'),
+                'day' => $mine->isEmpty() ? null : AttendanceEngine::day($mine, $outlet['timezone'], $settings),
                 'sessions' => $mine->map(fn ($s) => [
                     'id' => $s->id,
                     'checkInAt' => AttendanceEngine::iso($s->check_in_at),
@@ -102,6 +103,18 @@ final class AttendanceAdmin
     }
 
     /**
+     * Rentang periode rekap menurut cut off company (default periode berjalan).
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function period(User $actor, ?string $month, string $timezone): array
+    {
+        $cutoff = $this->engine->settings($actor->company_id)['cutoffDay'];
+
+        return AttendanceEngine::period($month ?? AttendanceEngine::periodOf(CarbonImmutable::now($timezone)->toDateString(), $cutoff), $cutoff);
+    }
+
+    /**
      * Rekap per karyawan untuk rentang tanggal (maks 62 hari).
      *
      * @param  array{id: string, timezone: string}  $outlet
@@ -115,29 +128,31 @@ final class AttendanceAdmin
         if (CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > 62) {
             throw new AccessException('invalid', 'Rentang rekap maksimal 62 hari.');
         }
-        $stats = DB::table('attendances')
+        $sessions = DB::table('attendances')
             ->where('company_id', $actor->company_id)
             ->where('outlet_id', $outlet['id'])
             ->whereBetween('business_date', [$from, $to])
-            ->groupBy('employee_id')
-            ->selectRaw("employee_id, count(distinct business_date) as days, count(*) as sessions, coalesce(sum(working_minutes), 0) as minutes,
-                count(*) filter (where check_in_method = 'manual_correction' or check_out_method = 'manual_correction') as manual,
-                count(*) filter (where check_out_at is null) as incomplete,
-                count(*) filter (where outside_duty_request_id is not null) as outside")
-            ->get()
-            ->keyBy('employee_id');
+            ->get(['employee_id', 'business_date', 'check_in_at', 'check_out_at', 'working_minutes', 'check_in_method', 'check_out_method', 'outside_duty_request_id'])
+            ->groupBy('employee_id');
+        $settings = $this->engine->settings($actor->company_id);
         $employees = DB::table('employees')
             ->where('company_id', $actor->company_id)
             ->where('outlet_id', $outlet['id'])
-            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $stats->keys()->all()))
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $sessions->keys()->all()))
             ->orderBy('full_name')
             ->get(['id', 'employee_code', 'full_name', 'position', 'is_active']);
+
+        $period = AttendanceEngine::periodOf($to, $settings['cutoffDay']);
 
         return [
             'from' => $from,
             'to' => $to,
-            'rows' => $employees->map(function ($e) use ($stats) {
-                $s = $stats[$e->id] ?? null;
+            // Kosong bila rentang tanggal dipilih sendiri dan tidak sama dengan satu periode cut off.
+            'period' => AttendanceEngine::period($period, $settings['cutoffDay']) === [$from, $to] ? $period : '',
+            'minMinutes' => $settings['minMinutes'],
+            'rows' => $employees->map(function ($e) use ($sessions, $outlet, $settings) {
+                $mine = $sessions[$e->id] ?? collect();
+                $days = $mine->groupBy('business_date')->map(fn ($day) => AttendanceEngine::day($day, $outlet['timezone'], $settings));
 
                 return [
                     'id' => $e->id,
@@ -145,12 +160,11 @@ final class AttendanceAdmin
                     'fullName' => $e->full_name,
                     'position' => $e->position,
                     'isActive' => (bool) $e->is_active,
-                    'days' => (int) ($s->days ?? 0),
-                    'sessions' => (int) ($s->sessions ?? 0),
-                    'minutes' => (int) ($s->minutes ?? 0),
-                    'manual' => (int) ($s->manual ?? 0),
-                    'incomplete' => (int) ($s->incomplete ?? 0),
-                    'outside' => (int) ($s->outside ?? 0),
+                    ...AttendanceEngine::totals($days, $settings['minMinutes']),
+                    'sessions' => $mine->count(),
+                    'manual' => $mine->filter(fn ($s) => $s->check_in_method === 'manual_correction' || $s->check_out_method === 'manual_correction')->count(),
+                    'incomplete' => $mine->whereNull('check_out_at')->count(),
+                    'outside' => $mine->whereNotNull('outside_duty_request_id')->count(),
                 ];
             })->all(),
         ];
@@ -162,36 +176,47 @@ final class AttendanceAdmin
         $report = $this->report($actor, $outlet, $from, $to);
         $rows = array_map(fn ($r) => [
             $r['code'], $r['fullName'], $r['position'], $r['days'], $r['sessions'],
-            sprintf('%d:%02d', intdiv($r['minutes'], 60), $r['minutes'] % 60), $r['minutes'], $r['manual'], $r['outside'], $r['incomplete'],
+            sprintf('%d:%02d', intdiv($r['minutes'], 60), $r['minutes'] % 60), $r['minutes'],
+            $r['minMinutes'], $r['extraMinutes'], $r['shortMinutes'], $r['lateDays'], $r['lateMinutes'], $r['manual'], $r['outside'], $r['incomplete'],
             $r['isActive'] ? 'Aktif' : 'Nonaktif',
         ], $report['rows']);
-        $header = ['Kode', 'Nama', 'Jabatan', 'Hari hadir', 'Sesi', 'Jam kerja (j:m)', 'Jam kerja (menit)', 'Koreksi manual', 'Sesi tugas luar', 'Belum absen pulang', 'Status karyawan'];
+        $header = ['Kode', 'Nama', 'Jabatan', 'Hari hadir', 'Sesi', 'Jam kerja (j:m)', 'Jam kerja (menit)', 'Minimum (menit)', 'Lebih (menit)', 'Kurang (menit)', 'Hari telat', 'Telat (menit)', 'Koreksi manual', 'Sesi tugas luar', 'Belum absen pulang', 'Status karyawan'];
         $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($outlet['name'] ?? 'outlet')), '-') ?: 'outlet';
 
         // Data payroll (PRD §60): jam masuk & pulang tiap sesi, waktu lokal outlet.
         $tz = $outlet['timezone'];
         $clock = fn (?string $at) => $at === null ? null : CarbonImmutable::parse($at)->setTimezone($tz)->format('H:i');
-        $details = DB::table('attendances')
+        $settings = $this->engine->settings($actor->company_id);
+        $sessions = DB::table('attendances')
             ->join('employees', 'employees.id', '=', 'attendances.employee_id')
             ->where('attendances.company_id', $actor->company_id)
             ->where('attendances.outlet_id', $outlet['id'])
             ->whereBetween('attendances.business_date', [$report['from'], $report['to']])
             ->orderBy('attendances.business_date')->orderBy('employees.full_name')->orderBy('attendances.check_in_at')
             ->get(['attendances.business_date', 'attendances.check_in_at', 'attendances.check_out_at', 'attendances.working_minutes',
-                'attendances.check_in_method', 'attendances.check_out_method', 'attendances.outside_duty_request_id', 'employees.employee_code', 'employees.full_name'])
-            ->map(fn ($s) => [
+                'attendances.check_in_method', 'attendances.check_out_method', 'attendances.outside_duty_request_id', 'attendances.employee_id', 'employees.employee_code', 'employees.full_name']);
+        $dayOf = fn (object $s) => "{$s->business_date}|{$s->employee_id}";
+        $days = $sessions->groupBy($dayOf)->map(fn ($day) => AttendanceEngine::day($day, $tz, $settings));
+        // Telat/lebih/kurang dihitung per hari: hanya diisi di sesi pertama tanggal itu agar penjumlahan kolom benar.
+        $firstOfDay = $sessions->groupBy($dayOf)->map(fn ($day) => $day->first());
+        $details = $sessions->map(function ($s) use ($clock, $days, $dayOf, $firstOfDay) {
+            $day = $firstOfDay[$dayOf($s)] === $s ? $days[$dayOf($s)] : null;
+
+            return [
                 $s->business_date, $s->employee_code, $s->full_name, $clock($s->check_in_at), $clock($s->check_out_at),
                 $s->working_minutes === null ? null : (int) $s->working_minutes,
+                $day['lateMinutes'] ?? null, $day['extraMinutes'] ?? null, $day['shortMinutes'] ?? null,
                 $s->check_in_method === 'manual_correction' || $s->check_out_method === 'manual_correction' ? 'Koreksi disetujui' : 'GPS + selfie',
                 $s->outside_duty_request_id === null ? null : 'Ya',
-            ])->all();
+            ];
+        })->all();
 
         return [
             'filename' => "absensi-{$slug}-{$report['from']}-sd-{$report['to']}.xlsx",
             'bytes' => XlsxWriter::workbook([
-                ['name' => 'Rekap absensi', 'header' => $header, 'rows' => $rows, 'widths' => [12, 28, 18, 12, 8, 16, 18, 16, 16, 18, 16]],
-                ['name' => 'Detail absen', 'header' => ['Tanggal', 'Kode', 'Nama', 'Jam masuk', 'Jam pulang', 'Jam kerja (menit)', 'Metode', 'Tugas luar'],
-                    'rows' => $details, 'widths' => [12, 12, 28, 11, 11, 18, 18, 11]],
+                ['name' => 'Rekap absensi', 'header' => $header, 'rows' => $rows, 'widths' => [12, 28, 18, 12, 8, 16, 18, 16, 14, 15, 11, 14, 16, 16, 18, 16]],
+                ['name' => 'Detail absen', 'header' => ['Tanggal', 'Kode', 'Nama', 'Jam masuk', 'Jam pulang', 'Jam kerja (menit)', 'Telat (menit)', 'Lebih (menit)', 'Kurang (menit)', 'Metode', 'Tugas luar'],
+                    'rows' => $details, 'widths' => [12, 12, 28, 11, 11, 18, 14, 14, 15, 18, 11]],
             ]),
         ];
     }
@@ -237,9 +262,14 @@ final class AttendanceAdmin
             throw AccessException::forbidden();
         }
 
+        $settings = $this->engine->settings($actor->company_id);
+
         return [
             'outlets' => $outlets,
-            'maxAccuracy' => $this->engine->settings($actor->company_id)['maxAccuracy'],
+            'maxAccuracy' => $settings['maxAccuracy'],
+            'workStart' => $settings['workStart'],
+            'workEnd' => $settings['workEnd'],
+            'cutoffDay' => $settings['cutoffDay'],
             'canEditCompany' => $actor->can('settings.manage', AccessScope::company()),
         ];
     }
@@ -292,6 +322,32 @@ final class AttendanceAdmin
                 'entity_type' => 'attendance_settings',
                 'before' => ['maxGpsAccuracyMeter' => $before],
                 'after' => ['maxGpsAccuracyMeter' => $accuracy],
+            ], $context);
+        });
+    }
+
+    /** Jam masuk & pulang seluruh company (selisihnya = minimal kerja per hari) dan tanggal cut off rekap. */
+    public function updateWorkHours(User $actor, array $raw, AuditContext $context): void
+    {
+        $input = AttendanceInput::workHours($raw);
+        if (! $actor->can('settings.manage', AccessScope::company())) {
+            throw AccessException::forbidden();
+        }
+        DB::transaction(function () use ($actor, $input, $context) {
+            $before = $this->engine->settings($actor->company_id);
+            // Baris baru memakai batas akurasi yang sedang berlaku, bukan default kolom (20 m).
+            DB::statement(
+                'insert into attendance_settings (company_id, max_gps_accuracy_meter, work_start_time, work_end_time, cutoff_day, policy_version, updated_by) values (?, ?, ?, ?, ?, ?, ?)
+                 on conflict (company_id) do update set work_start_time = excluded.work_start_time, work_end_time = excluded.work_end_time, cutoff_day = excluded.cutoff_day, updated_by = excluded.updated_by, updated_at = now()',
+                [$actor->company_id, $before['maxAccuracy'], $input['workStart'], $input['workEnd'], $input['cutoffDay'], AttendanceEngine::POLICY_VERSION, $actor->id],
+            );
+            $this->audit->record([
+                'company_id' => $actor->company_id,
+                'actor_id' => $actor->id,
+                'action' => 'attendance.settings_changed',
+                'entity_type' => 'attendance_settings',
+                'before' => ['workStart' => $before['workStart'], 'workEnd' => $before['workEnd'], 'cutoffDay' => $before['cutoffDay']],
+                'after' => $input,
             ], $context);
         });
     }

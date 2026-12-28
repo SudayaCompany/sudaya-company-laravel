@@ -60,7 +60,7 @@ Menu **Pesanan** dan **Keuangan → Kas** di area admin hanya untuk memantau. Ba
 ### Ekspor
 - **Menu → Ekspor ke spreadsheet**: daftar menu, harga, varian, dan ketersediaan per outlet (file `.xlsx`, terbuka di Excel atau Google Sheets).
 - **Laporan penjualan → Ekspor ke spreadsheet**: ringkasan, harian, menu terlaris, kategori, per jam, dan metode bayar dalam satu file.
-- **Rekap absensi → Ekspor ke spreadsheet**: hari hadir, jam kerja, koreksi, dan sesi tugas luar per karyawan, ditambah sheet **Detail absen** (jam masuk dan pulang tiap sesi) untuk payroll. Keterlambatan belum dihitung karena jadwal shift belum diatur di sistem.
+- **Rekap absensi → Ekspor ke spreadsheet**: hari hadir, total jam kerja, jam minimum, lebih/kurang, telat, koreksi, dan sesi tugas luar per karyawan, ditambah sheet **Detail absen** (jam masuk dan pulang tiap sesi) untuk payroll. Jam kerja standar 08.30–17.00 (minimal 8 jam 30 menit per hari, istirahat tidak dipotong), diubah Super Admin di **Pengaturan absen**. Rekap dihitung per **periode cut off**: mis. cut off tanggal 25, periode Desember = 26 November–25 Desember. Tanggal cut off diatur di halaman yang sama (awal: akhir bulan).
 
 ## 3. Super Admin: persiapan sebelum outlet buka
 
@@ -118,13 +118,13 @@ Akun barista untuk **absen** (lihat bagian 8), riwayat & koreksi absen, dan tuga
 2. **Pertama kali**: daftarkan **foto wajah** (sekali saja): ambil foto di tempat terang, wajah menghadap kamera, centang persetujuan, lalu **Simpan**. Sebelum foto wajah terdaftar, absen masuk dan pulang **ditolak** (juga oleh server). Foto ini menjadi pembanding selfie absen yang diperiksa admin di **Kehadiran** (selfie dan foto terdaftar tampil berdampingan). Bila salah foto atau ganti orang, admin bisa **Reset foto wajah** lalu karyawan mendaftar ulang.
 3. Ketuk **Absen masuk**. Kamera depan terbuka; ambil selfie.
 4. Lokasi dicek otomatis. Bila muncul "Lokasi sesuai", ketuk **Kirim absen masuk**.
-5. Saat pulang, lakukan hal yang sama dengan **Absen pulang**. Jam kerja dihitung otomatis.
+5. Saat pulang, lakukan hal yang sama dengan **Absen pulang**. Jam kerja dihitung otomatis. Bila telat, halaman absen menampilkan lama telat dan jam pulang paling cepat.
 
 Bila absen gagal:
 - **"Anda di luar area absen"**: pastikan berada di dalam outlet, lalu **Cek lokasi lagi**.
 - **"Akurasi GPS … melebihi batas"**: nyalakan lokasi presisi dan pindah ke dekat pintu atau jendela.
 - **"Izin lokasi ditolak"**: izinkan lokasi untuk situs ini di pengaturan browser.
-- Lupa absen, atau HP mati: **Riwayat & koreksi absen → Ajukan koreksi absen**. Koreksi berlaku setelah disetujui Owner/Manager.
+- Lupa absen, atau HP mati: **Riwayat & koreksi absen → Ajukan koreksi absen**. Koreksi berlaku setelah disetujui Owner/Manager, juga bila baru diputuskan di hari berikutnya. Lupa absen pulang kemarin tidak menghalangi absen masuk hari ini.
 
 **Tugas luar** (mis. belanja bahan, event, kantor pusat): **Absen → Tugas luar outlet** (tab **Tugas luar** di halaman Absen). Isi tanggal, jam mulai–selesai, lokasi, tujuan, keterangan, dan foto bukti bila ada, lalu **Ajukan tugas luar**. Setelah disetujui Owner/Manager, absen pada jam tugas boleh dilakukan dari lokasi tugas (di luar radius outlet); selfie dan GPS tetap wajib dan tercatat. Pengajuan yang belum diputuskan bisa dibatalkan sendiri. Tugas luar yang disetujui tampil di halaman **Kehadiran**.
 

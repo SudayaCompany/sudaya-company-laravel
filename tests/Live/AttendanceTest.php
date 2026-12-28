@@ -152,7 +152,7 @@ class AttendanceTest extends LiveTestCase
         $this->assertSame($in['id'], $state['open']['id']);
         $this->assertFalse($state['open']['fromEarlierDay']);
         $this->assertTrue($state['employee']['geofenceReady']);
-        $this->assertSame(['maxAccuracy' => 30, 'policyVersion' => AttendanceEngine::POLICY_VERSION], $state['settings']);
+        $this->assertSame(['maxAccuracy' => 30, 'policyVersion' => AttendanceEngine::POLICY_VERSION, 'workStart' => '08:30', 'workEnd' => '17:00', 'minMinutes' => 510, 'cutoffDay' => 31], $state['settings']);
 
         $this->expectAccess('conflict', fn () => $this->engine()->checkIn($this->actor('cashierA'), $this->at(), $this->selfie(), $this->audit()), '/masih tercatat masuk/');
 
@@ -533,5 +533,161 @@ class AttendanceTest extends LiveTestCase
         // Jam masuk sebelum sesi yang sudah tercatat → bertumpuk saat diputuskan.
         $late = $ask($this->local('-3 hours'));
         $this->expectAccess('conflict', fn () => $this->engine()->decideCorrection($this->actor('managerA'), ['approvalId' => $late['approvalId'], 'approve' => true], $this->audit()), '/bertumpuk/');
+    }
+
+    /** Karyawan baru dengan akun dan wajah terdaftar, tanpa sesi absen. */
+    private function newStaff(string $code): array
+    {
+        $A = static::$fixture['A'];
+        $user = $this->ctx()->createUser($A, [['role' => 'cashier', 'outlet' => 'outlet']]);
+        $employee = DB::table('employees')->insertGetId([
+            'company_id' => $A['id'], 'brand_id' => $A['brandId'], 'outlet_id' => $A['outletId'],
+            'user_id' => $user['id'], 'employee_code' => $code, 'full_name' => "Karyawan {$code}",
+        ]);
+        $this->ctx()->registerFace($employee);
+
+        return [$this->ctx()->load($user['id']), $employee];
+    }
+
+    /** Sesi absen langsung di database, jam lokal outlet. */
+    private function seedSession(string $employee, string $date, string $in, ?string $out): string
+    {
+        $A = static::$fixture['A'];
+        $tz = DB::table('outlets')->where('id', $A['outletId'])->value('timezone');
+        $at = fn (string $time) => CarbonImmutable::parse("{$date} {$time}", $tz);
+
+        return DB::table('attendances')->insertGetId([
+            'company_id' => $A['id'], 'brand_id' => $A['brandId'], 'outlet_id' => $A['outletId'], 'employee_id' => $employee,
+            'business_date' => $date, 'status' => $out === null ? 'checked_in' : 'checked_out', 'check_in_method' => AttendanceEngine::METHOD,
+            'check_in_at' => $at($in)->toIso8601String(), 'check_out_at' => $out === null ? null : $at($out)->toIso8601String(),
+            'check_out_method' => $out === null ? null : AttendanceEngine::METHOD,
+            'working_minutes' => $out === null ? null : (int) $at($in)->diffInMinutes($at($out)),
+        ]);
+    }
+
+    private function approve(array $request): array
+    {
+        return $this->engine()->decideCorrection($this->actor('managerA'), ['approvalId' => $request['approvalId'], 'approve' => true], $this->audit());
+    }
+
+    public function test_lupa_pulang_kemarin_tidak_menghalangi_absen_hari_ini_dan_tetap_bisa_disetujui(): void
+    {
+        [$staff, $employee] = $this->newStaff('QA-LUPA-PLG');
+        $day = fn (int $ago) => substr($this->local("-{$ago} days"), 0, 10);
+        $forgotten = $this->seedSession($employee, $day(2), '08:30', null);
+        $request = $this->engine()->requestCorrection($staff, ['kind' => 'missing_check_out', 'attendanceId' => $forgotten, 'checkOut' => "{$day(2)}T17:00", 'reason' => 'lupa absen pulang'], $this->audit());
+
+        $state = $this->engine()->state($staff);
+        $this->assertNull($state['open']);
+        $this->assertSame([$day(2)], $state['unfinishedDates']);
+        $this->expectAccess('conflict', fn () => $this->engine()->checkOut($staff, $this->at(), $this->selfie(), $this->audit()), '/belum absen masuk/');
+        $today = $this->engine()->checkIn($staff, $this->at(), $this->selfie(), $this->audit())['id'];
+
+        // Kemarin lupa absen sama sekali: sesi lama yang terbuka dan sesi hari ini bukan tumpang tindih.
+        $missed = $this->engine()->requestCorrection($staff, ['kind' => 'missing_attendance', 'checkIn' => "{$day(1)}T08:30", 'checkOut' => "{$day(1)}T17:00", 'reason' => 'HP rusak'], $this->audit());
+        $this->assertTrue($this->approve($missed)['approved']);
+
+        $this->assertSame($forgotten, $this->approve($request)['attendanceId']);
+        $this->assertSame(510, (int) DB::table('attendances')->where('id', $forgotten)->value('working_minutes'));
+        $this->assertNull(DB::table('attendances')->where('id', $today)->value('check_out_at'));
+
+        // Jam pulang yang melewati sesi berikutnya tetap ditolak.
+        $older = $this->seedSession($employee, $day(4), '08:30', null);
+        $this->seedSession($employee, $day(3), '01:00', '02:00');
+        $crossing = $this->engine()->requestCorrection($staff, ['kind' => 'missing_check_out', 'attendanceId' => $older, 'checkOut' => "{$day(3)}T01:30", 'reason' => 'lupa absen pulang'], $this->audit());
+        $this->expectAccess('conflict', fn () => $this->approve($crossing), '/bertumpuk/');
+    }
+
+    public function test_sesi_yang_terlanjur_ditutup_besoknya_bisa_dikoreksi(): void
+    {
+        [$staff, $employee] = $this->newStaff('QA-TERLANJUR');
+        $day = fn (int $ago) => substr($this->local("-{$ago} days"), 0, 10);
+        $long = $this->seedSession($employee, $day(3), '08:30', '23:59');
+        DB::table('attendances')->where('id', $long)->update(['check_out_at' => DB::raw("check_in_at + interval '24 hours'"), 'working_minutes' => 1440]);
+        $this->approve($this->engine()->requestCorrection($staff, ['kind' => 'missing_check_out', 'attendanceId' => $long, 'checkOut' => "{$day(3)}T17:00", 'reason' => 'lupa absen pulang'], $this->audit()));
+        $this->assertSame(510, (int) DB::table('attendances')->where('id', $long)->value('working_minutes'));
+
+        // Jam pulang wajar tidak bisa dimundurkan lewat pengajuan ini.
+        $normal = $this->seedSession($employee, $day(2), '08:30', '17:00');
+        $this->expectAccess('conflict', fn () => $this->engine()->requestCorrection($staff, ['kind' => 'missing_check_out', 'attendanceId' => $normal, 'checkOut' => "{$day(2)}T16:00", 'reason' => 'lupa absen pulang'], $this->audit()), '/sudah punya jam pulang/');
+    }
+
+    public function test_lupa_masuk_tetap_bisa_disetujui_setelah_karyawan_absen_di_hari_berikutnya(): void
+    {
+        [$staff, $employee] = $this->newStaff('QA-LUPA-MSK');
+        $yesterday = substr($this->local('-1 day'), 0, 10);
+        $request = $this->engine()->requestCorrection($staff, ['kind' => 'missing_check_in', 'checkIn' => $this->local('-5 minutes'), 'reason' => 'lupa absen masuk'], $this->audit());
+        // Pengajuan dibuat kemarin, baru diputuskan hari ini setelah karyawan absen masuk lagi.
+        $tz = DB::table('outlets')->where('id', static::$fixture['A']['outletId'])->value('timezone');
+        $at = CarbonImmutable::now($tz)->subDay()->startOfDay();
+        DB::table('attendance_corrections')->where('id', $request['correctionId'])->update(['business_date' => $yesterday, 'requested_check_in_at' => $at->toIso8601String()]);
+        $this->engine()->checkIn($staff, $this->at(), $this->selfie(), $this->audit());
+
+        $made = DB::table('attendances')->where('id', $this->approve($request)['attendanceId'])->first();
+        $this->assertSame([$yesterday, 'checked_in'], [$made->business_date, $made->status]);
+
+        $old = substr($this->local('-3 days'), 0, 10);
+        DB::table('attendances')->where('employee_id', $employee)->whereNull('check_out_at')->update(['check_out_at' => DB::raw('now()'), 'status' => 'checked_out', 'working_minutes' => 0]);
+        $this->expectAccess('invalid', fn () => $this->engine()->requestCorrection($staff, ['kind' => 'missing_check_in', 'checkIn' => "{$old}T08:30", 'reason' => 'lupa absen masuk'], $this->audit()), '/jam masuk dan jam pulang/');
+    }
+
+    public function test_jam_kerja_telat_minimum_dan_kelebihan(): void
+    {
+        $A = static::$fixture['A'];
+        [$staff, $employee] = $this->newStaff('QA-JAM');
+        $admin = app(AttendanceAdmin::class);
+        $day = fn (int $ago) => substr($this->local("-{$ago} days"), 0, 10);
+        $this->seedSession($employee, $day(4), '08:00', '17:00'); // lebih awal: total 9 jam, lebih 30 menit
+        $this->seedSession($employee, $day(3), '09:15', '17:45'); // telat 45 menit, jam kerja pas
+        $this->seedSession($employee, $day(2), '08:30', '16:00'); // kurang 1 jam
+        $this->seedSession($employee, $day(1), '10:00', null); // telat 90 menit, belum absen pulang
+
+        $outlet = ['id' => $A['outletId'], 'name' => 'QA', 'timezone' => DB::table('outlets')->where('id', $A['outletId'])->value('timezone')];
+        $row = collect($admin->report($this->actor('ownerA'), $outlet, $day(4), $day(1))['rows'])->firstWhere('id', $employee);
+        $this->assertSame([4, 1500, 1530, 30, 60, 2, 135], [$row['days'], $row['minutes'], $row['minMinutes'], $row['extraMinutes'], $row['shortMinutes'], $row['lateDays'], $row['lateMinutes']]);
+
+        $due = fn (int $ago) => CarbonImmutable::parse(collect($admin->board($this->actor('ownerA'), $outlet, $day($ago))['rows'])->firstWhere('id', $employee)['day']['dueOutAt'])->setTimezone($outlet['timezone'])->format('H:i');
+        $this->assertSame(['17:00', '17:45', '17:00', '18:30'], [$due(4), $due(3), $due(2), $due(1)]);
+
+        // Hanya admin company yang mengatur jam; perubahan tidak menyentuh batas akurasi GPS.
+        $this->assertSame(['08:30', '17:00', 510], array_values(array_intersect_key($this->engine()->settings($A['id']), array_flip(['workStart', 'workEnd', 'minMinutes']))));
+        $this->expectAccess('invalid', fn () => $admin->updateWorkHours($this->actor('adminA'), ['workStart' => '17:00', 'workEnd' => '08:30', 'cutoffDay' => '31'], $this->audit()), '/setelah jam masuk/');
+        $this->expectAccess('invalid', fn () => $admin->updateWorkHours($this->actor('adminA'), ['workStart' => '25:00', 'workEnd' => '17:00', 'cutoffDay' => '31'], $this->audit()), '/Jam masuk/');
+        $this->expectAccess('forbidden', fn () => $admin->updateWorkHours($this->actor('managerA'), ['workStart' => '08:00', 'workEnd' => '16:00', 'cutoffDay' => '31'], $this->audit()));
+        $accuracy = $this->engine()->settings($A['id'])['maxAccuracy'];
+        $admin->updateWorkHours($this->actor('adminA'), ['workStart' => '08:00', 'workEnd' => '16:00', 'cutoffDay' => '31'], $this->audit());
+        $this->assertSame([$accuracy, 480], [$this->engine()->settings($A['id'])['maxAccuracy'], $this->engine()->settings($A['id'])['minMinutes']]);
+        $admin->updateWorkHours($this->actor('adminA'), ['workStart' => '08:30', 'workEnd' => '17:00', 'cutoffDay' => '31'], $this->audit());
+    }
+
+    public function test_rekap_dan_riwayat_mengikuti_tanggal_cut_off(): void
+    {
+        // Periode bersambung tanpa celah, termasuk bulan yang lebih pendek dari tanggal cut off.
+        $this->assertSame(['2026-11-26', '2026-12-25'], AttendanceEngine::period('2026-12', 25));
+        $this->assertSame(['2026-12-01', '2026-12-31'], AttendanceEngine::period('2026-12', 31));
+        $this->assertSame([['2027-01-31', '2027-02-28'], ['2027-03-01', '2027-03-30']], [AttendanceEngine::period('2027-02', 30), AttendanceEngine::period('2027-03', 30)]);
+        $this->assertSame(['2026-12', '2027-01', '2026-12'], [AttendanceEngine::periodOf('2026-12-25', 25), AttendanceEngine::periodOf('2026-12-26', 25), AttendanceEngine::periodOf('2026-12-31', 31)]);
+
+        $A = static::$fixture['A'];
+        $admin = app(AttendanceAdmin::class);
+        [$staff, $employee] = $this->newStaff('QA-CUTOFF');
+        $hours = ['workStart' => '08:30', 'workEnd' => '17:00'];
+        $this->expectAccess('invalid', fn () => $admin->updateWorkHours($this->actor('adminA'), [...$hours, 'cutoffDay' => '32'], $this->audit()), '/cut off/');
+        $admin->updateWorkHours($this->actor('adminA'), [...$hours, 'cutoffDay' => '25'], $this->audit());
+
+        $this->seedSession($employee, '2026-10-25', '08:30', '17:00');
+        $this->seedSession($employee, '2026-10-26', '08:30', '17:00');
+        $this->seedSession($employee, '2026-11-25', '08:30', '17:00');
+        $this->seedSession($employee, '2026-11-26', '08:30', null);
+        $history = $this->engine()->history($staff, '2026-11');
+        $this->assertSame(['2026-10-26', '2026-11-25', 2], [$history['from'], $history['to'], $history['totals']['days']]);
+        $this->assertSame('2026-12', $this->engine()->state($staff)['unfinishedMonth']);
+
+        $outlet = ['id' => $A['outletId'], 'timezone' => 'Asia/Jakarta'];
+        [$from, $to] = $admin->period($this->actor('ownerA'), '2026-11', 'Asia/Jakarta');
+        $report = $admin->report($this->actor('ownerA'), $outlet, $from, $to);
+        $this->assertSame(['2026-11', 2], [$report['period'], collect($report['rows'])->firstWhere('id', $employee)['days']]);
+        $this->assertSame('', $admin->report($this->actor('ownerA'), $outlet, '2026-11-01', $to)['period']);
+        $admin->updateWorkHours($this->actor('adminA'), [...$hours, 'cutoffDay' => '31'], $this->audit());
     }
 }

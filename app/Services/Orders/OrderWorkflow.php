@@ -183,7 +183,14 @@ final class OrderWorkflow
                 throw new AccessException('conflict', self::REQUEST_PRICE_MESSAGE);
             }
             $total = (int) $locked->total;
-            $sales = InventoryLedger::postSale($locked->id, $locked->outlet_id, $actor->id);
+            // Pesanan pay-on-delivery yang sudah dibatalkan otomatis sudah mengembalikan stok
+            // (reversal). Koreksi "sudah dibayar" harus memotongnya lagi; kunci idempotensi
+            // terpisah dipakai agar pemotongan ulang tidak dianggap replay dan diam-diam dilewati.
+            $reversed = DB::table('inventory_transactions as t')
+                ->where('t.reference_type', 'order')->where('t.reference_id', $locked->id)->where('t.type', 'sale')
+                ->whereExists(fn ($q) => $q->selectRaw('1')->from('inventory_transactions as r')->whereColumn('r.reverses_id', 't.id'))
+                ->exists();
+            $sales = InventoryLedger::postSale($locked->id, $locked->outlet_id, $actor->id, $reversed ? 'sale-correct' : 'sale');
             $paidAt = DB::selectOne('select clock_timestamp() as t')->t;
             $this->recordPayment($locked, $actor, $method, $total, null, $method === 'cash' ? $total : null, $method === 'cash' ? 0 : null, $paidAt);
 

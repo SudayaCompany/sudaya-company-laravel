@@ -8,21 +8,23 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { AdminLayout } from "@/layouts/admin-layout";
-import { currentPosition } from "@/lib/attendance";
+import { currentPosition, formatMinutes } from "@/lib/attendance";
 
 type Outlet = { id: string; name: string; latitude: number | null; longitude: number | null; radius: number; configured: boolean };
-type Props = { outlets: Outlet[]; maxAccuracy: number; canEditCompany: boolean };
+type Props = { outlets: Outlet[]; maxAccuracy: number; workStart: string; workEnd: string; cutoffDay: number; canEditCompany: boolean };
 
-export default function AttendanceSettings({ outlets, maxAccuracy, canEditCompany }: Props) {
+export default function AttendanceSettings({ outlets, maxAccuracy, workStart, workEnd, cutoffDay, canEditCompany }: Props) {
   return (
     <AdminLayout>
       <Head title="Pengaturan absen" />
       <PageHeader
         title="Pengaturan absen"
-        description="Titik lokasi dan radius tiap outlet untuk absen GPS + selfie. Paling akurat diatur sambil berdiri di dalam outlet."
+        description="Jam kerja, serta titik lokasi dan radius tiap outlet untuk absen GPS + selfie. Paling akurat diatur sambil berdiri di dalam outlet."
       />
       <div className="grid max-w-4xl gap-4">
+        <WorkHoursCard workStart={workStart} workEnd={workEnd} cutoffDay={cutoffDay} editable={canEditCompany} />
         {outlets.map((outlet) => (
           <GeofenceCard key={outlet.id} outlet={outlet} />
         ))}
@@ -104,6 +106,71 @@ function GeofenceCard({ outlet }: { outlet: Outlet }) {
             </Button>
           </div>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function WorkHoursCard({ workStart, workEnd, cutoffDay, editable }: { workStart: string; workEnd: string; cutoffDay: number; editable: boolean }) {
+  const [start, setStart] = useState(workStart);
+  const [end, setEnd] = useState(workEnd);
+  const [cutoff, setCutoff] = useState(String(cutoffDay));
+  const [pending, setPending] = useState(false);
+  const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const minimum = start && end ? toMinutes(end) - toMinutes(start) : 0;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Jam kerja & cut off</CardTitle>
+        <CardDescription>
+          Absen setelah jam masuk dihitung telat, dan jam pulangnya ikut mundur sampai minimal kerja terpenuhi. Berlaku untuk semua outlet. Perubahan juga
+          menghitung ulang rekap tanggal yang sudah lewat.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            router.post("/admin/attendance/settings/work-hours", { workStart: start, workEnd: end, cutoffDay: cutoff }, { preserveScroll: true, onStart: () => setPending(true), onFinish: () => setPending(false) });
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="work-start">Jam masuk</Label>
+            <Input id="work-start" type="time" className="w-36" value={start} disabled={!editable} required onChange={(e) => setStart(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="work-end">Jam pulang</Label>
+            <Input id="work-end" type="time" className="w-36" value={end} disabled={!editable} required onChange={(e) => setEnd(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cutoff-day">Cut off rekap</Label>
+            <NativeSelect id="cutoff-day" value={cutoff} disabled={!editable} onChange={(e) => setCutoff(e.target.value)}>
+              {Array.from({ length: 30 }, (_, i) => String(i + 1)).map((d) => (
+                <NativeSelectOption key={d} value={d}>
+                  Tanggal {d}
+                </NativeSelectOption>
+              ))}
+              <NativeSelectOption value="31">Akhir bulan</NativeSelectOption>
+            </NativeSelect>
+          </div>
+          {editable ? (
+            <Button type="submit" disabled={pending || minimum <= 0}>
+              {pending ? <Loader2Icon className="animate-spin" aria-hidden /> : <SaveIcon aria-hidden />}
+              Simpan
+            </Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">Hanya Super Admin yang dapat mengubah jam kerja dan cut off.</p>
+          )}
+        </form>
+        <p className="mt-3 text-sm text-muted-foreground" aria-live="polite">
+          {minimum > 0 ? `Minimal kerja per hari: ${formatMinutes(minimum)} (istirahat tidak dipotong).` : "Jam pulang harus setelah jam masuk."}
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
+          {cutoff === "31"
+            ? "Periode rekap: tanggal 1 sampai akhir bulan."
+            : `Periode rekap: sehari setelah tanggal ${cutoff} bulan sebelumnya sampai tanggal ${cutoff}. Bulan yang lebih pendek berakhir di hari terakhirnya.`}
+        </p>
       </CardContent>
     </Card>
   );

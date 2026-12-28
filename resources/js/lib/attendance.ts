@@ -17,6 +17,26 @@ export type LocationCheck = {
   mode?: string | null;
 };
 
+/** Jam kerja satu tanggal, dihitung server (AttendanceEngine::day). */
+export type WorkDay = { complete: boolean; minutes: number; lateMinutes: number; dueOutAt: string; extraMinutes: number; shortMinutes: number };
+
+/** "Telat 15 mnt · Kurang 1 j" / "Lebih 30 mnt"; kosong bila tepat. */
+export function workDayNote(day: WorkDay) {
+  return [
+    day.lateMinutes > 0 ? `Telat ${formatMinutes(day.lateMinutes)}` : null,
+    day.shortMinutes > 0 ? `Kurang ${formatMinutes(day.shortMinutes)}` : null,
+    day.extraMinutes > 0 ? `Lebih ${formatMinutes(day.extraMinutes)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** "26 Nov 2026 – 25 Des 2026" dari dua tanggal YYYY-MM-DD. */
+export function formatDateRange(from: string, to: string) {
+  const day = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
+  return `${day.format(new Date(`${from}T00:00:00Z`))} – ${day.format(new Date(`${to}T00:00:00Z`))}`;
+}
+
 /** Posisi saat ini (bukan cache), dengan pesan error yang bisa ditindaklanjuti staf. */
 export function currentPosition(): Promise<Position> {
   return new Promise((resolve, reject) => {

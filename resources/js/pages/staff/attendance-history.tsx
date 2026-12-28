@@ -11,12 +11,24 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { StaffShell } from "@/layouts/staff-shell";
-import { formatMinutes } from "@/lib/attendance";
+import { formatDateRange, formatMinutes, workDayNote, type WorkDay } from "@/lib/attendance";
 import { useInlineFlashError } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
-type Row = { id: string; businessDate: string; checkInAt: string | null; checkOutAt: string | null; workingMinutes: number | null; manual: boolean };
-type Props = { month: string; timezone: string; rows: Row[]; totals: { days: number; minutes: number } };
+type Row = { id: string; businessDate: string; checkInAt: string | null; checkOutAt: string | null; workingMinutes: number | null; manual: boolean; day: WorkDay };
+type Props = {
+  /** Periode rekap: bulan tempat cut off-nya jatuh. */
+  month: string;
+  from: string;
+  to: string;
+  timezone: string;
+  rows: Row[];
+  minMinutes: number;
+  totals: { days: number; minutes: number; minMinutes: number; extraMinutes: number; shortMinutes: number; lateDays: number; lateMinutes: number };
+};
+
+/** Sesi lebih lama dari ini berarti lupa absen pulang dan baru ditutup keesokan harinya (AttendanceEngine::MAX_OPEN_HOURS). */
+const MAX_SESSION_MINUTES = 16 * 60;
 
 function formatter(options: Intl.DateTimeFormatOptions, timeZone?: string) {
   try {
@@ -26,11 +38,11 @@ function formatter(options: Intl.DateTimeFormatOptions, timeZone?: string) {
   }
 }
 
-export default function AttendanceHistory({ month, timezone, rows, totals }: Props) {
+export default function AttendanceHistory({ month, from, to, timezone, rows, minMinutes, totals }: Props) {
   const time = formatter({ hour: "2-digit", minute: "2-digit" }, timezone);
   const day = formatter({ weekday: "long", day: "numeric", month: "long" }, "UTC");
   const clock = (iso: string | null) => (iso ? time.format(new Date(iso)) : "—");
-  const openSessions = rows.filter((r) => r.checkOutAt === null);
+  const openSessions = rows.filter((r) => r.checkOutAt === null || (r.workingMinutes ?? 0) > MAX_SESSION_MINUTES);
   const closedSessions = rows.filter((r) => r.checkOutAt !== null);
 
   return (
@@ -38,12 +50,17 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">Riwayat absen</h1>
+          <p className="text-sm font-medium">Periode {formatDateRange(from, to)}</p>
           <p className="text-sm text-muted-foreground">
-            {totals.days} hari hadir · {formatMinutes(totals.minutes)}
+            {totals.days} hari hadir · total kerja {formatMinutes(totals.minutes)} dari minimum {formatMinutes(totals.minMinutes)}
           </p>
+          <p className="text-sm text-muted-foreground">
+            Lebih {formatMinutes(totals.extraMinutes)} · kurang {formatMinutes(totals.shortMinutes)} · telat {totals.lateDays} hari ({formatMinutes(totals.lateMinutes)})
+          </p>
+          <p className="text-xs text-muted-foreground">Minimal kerja {formatMinutes(minMinutes)} per hari. Hari yang belum absen pulang belum dihitung.</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="history-month">Bulan</Label>
+          <Label htmlFor="history-month">Periode</Label>
           <Input
             id="history-month"
             type="month"
@@ -57,10 +74,10 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
       <CorrectionDialog openSessions={openSessions} closedSessions={closedSessions} clock={clock} day={day} />
 
       {rows.length === 0 ? (
-        <EmptyState icon={CalendarClockIcon} title="Belum ada absen di bulan ini" description="Absen masuk dan pulang akan tercatat di sini." />
+        <EmptyState icon={CalendarClockIcon} title="Belum ada absen di periode ini" description="Absen masuk dan pulang akan tercatat di sini." />
       ) : (
         <ul className="flex flex-col gap-2">
-          {rows.map((r) => (
+          {rows.map((r, i) => (
             <li key={r.id} className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-medium">{day.format(new Date(`${r.businessDate}T00:00:00Z`))}</span>
@@ -72,6 +89,8 @@ export default function AttendanceHistory({ month, timezone, rows, totals }: Pro
                 </span>
                 {r.manual ? <Badge variant="secondary">Koreksi</Badge> : null}
               </div>
+              {/* Dihitung per hari: cukup sekali di sesi teratas tanggal itu. */}
+              {rows[i - 1]?.businessDate !== r.businessDate && workDayNote(r.day) ? <p className="font-medium">{workDayNote(r.day)}</p> : null}
             </li>
           ))}
         </ul>
@@ -200,7 +219,7 @@ function CorrectionDialog({
                 </div>
                 {kind === null ? <p className="text-xs text-muted-foreground">Pilih absen masuk, absen pulang, atau keduanya.</p> : null}
                 {kind === "missing_check_in" ? (
-                  <p className="text-xs text-muted-foreground">Setelah disetujui, absen pulang seperti biasa dari halaman Absen.</p>
+                  <p className="text-xs text-muted-foreground">Setelah disetujui, absen pulang seperti biasa dari halaman Absen. Untuk hari yang sudah lewat, pilih keduanya.</p>
                 ) : null}
                 {kind === "missing_check_out" && openSessions.length === 0 ? (
                   <p className="text-xs text-warning-strong">Tidak ada sesi yang belum absen pulang. Kalau lupa absen masuk juga, pilih keduanya.</p>

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { AdminLayout } from "@/layouts/admin-layout";
-import { formatMinutes } from "@/lib/attendance";
+import { formatMinutes, workDayNote, type WorkDay } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 
 type Session = {
@@ -25,7 +25,7 @@ type Session = {
   hasCheckInPhoto: boolean;
   hasCheckOutPhoto: boolean;
 };
-type Row = { id: string; code: string; fullName: string; hasFace: boolean; position: string | null; status: "working" | "done" | "absent"; minutes: number; sessions: Session[] };
+type Row = { id: string; code: string; fullName: string; hasFace: boolean; position: string | null; status: "working" | "done" | "absent"; day: WorkDay | null; sessions: Session[] };
 type Props = {
   outlets: { id: string; name: string }[];
   outlet: { id: string; name: string; timezone: string };
@@ -81,7 +81,7 @@ export default function AttendanceBoard({ outlets, outlet, board, outsideDuties 
       </PageHeader>
 
       <div className="grid grid-cols-3 gap-3">
-        <Count label="Bekerja" value={board.counts.working} icon={UserRoundCheckIcon} tone="text-success-strong" />
+        <Count label={board.isToday ? "Bekerja" : "Belum absen pulang"} value={board.counts.working} icon={UserRoundCheckIcon} tone="text-success-strong" />
         <Count label="Sudah pulang" value={board.counts.done} icon={LogOutIcon} tone="text-muted-foreground" />
         <Count label="Belum absen" value={board.counts.absent} icon={UserRoundXIcon} tone="text-warning-strong" />
       </div>
@@ -140,7 +140,7 @@ export default function AttendanceBoard({ outlets, outlet, board, outsideDuties 
                     </p>
                   </div>
                   <span className={cn("ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium md:ml-0", status.className)}>
-                    <status.icon className="size-3.5" aria-hidden /> {status.label}
+                    <status.icon className="size-3.5" aria-hidden /> {row.status === "working" && !board.isToday ? "Belum absen pulang" : status.label}
                   </span>
                 </div>
                 {row.sessions.length === 0 ? (
@@ -169,6 +169,11 @@ export default function AttendanceBoard({ outlets, outlet, board, outsideDuties 
                         {s.manual ? <Badge variant="secondary">Koreksi</Badge> : null}
                       </div>
                     ))}
+                    {row.day ? (
+                      <p className="text-sm font-medium">
+                        {[workDayNote(row.day), row.day.complete ? null : `Pulang paling cepat ${clock(row.day.dueOutAt)}`].filter(Boolean).join(" · ")}
+                      </p>
+                    ) : null}
                   </div>
                 )}
               </li>

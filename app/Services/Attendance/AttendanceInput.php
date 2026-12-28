@@ -70,6 +70,22 @@ final class AttendanceInput
         return $accuracy;
     }
 
+    /** @return array{workStart: string, workEnd: string, cutoffDay: int} */
+    public static function workHours(array $raw): array
+    {
+        $start = self::time($raw['workStart'] ?? null, 'Jam masuk');
+        $end = self::time($raw['workEnd'] ?? null, 'Jam pulang');
+        if ($end <= $start) {
+            self::fail('Jam pulang harus setelah jam masuk.');
+        }
+        $cutoff = filter_var($raw['cutoffDay'] ?? null, FILTER_VALIDATE_INT);
+        if ($cutoff === false || $cutoff < 1 || $cutoff > 31) {
+            self::fail('Tanggal cut off harus 1–31.');
+        }
+
+        return ['workStart' => $start, 'workEnd' => $end, 'cutoffDay' => $cutoff];
+    }
+
     /**
      * @return array{employeeCode?: string, fullName: string, phone: string|null, position: string|null, outletId: string, joinedAt: string|null, userId: string|null, isActive?: bool}
      */
@@ -162,15 +178,8 @@ final class AttendanceInput
     public static function outsideDuty(array $raw): array
     {
         $date = self::date($raw['dutyDate'] ?? null) ?? self::fail('Tanggal tugas wajib diisi.');
-        $time = function (mixed $value, string $label): string {
-            if (! is_string($value) || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value)) {
-                self::fail("{$label} wajib diisi.");
-            }
-
-            return $value;
-        };
-        $start = $time($raw['startTime'] ?? null, 'Jam mulai');
-        $end = $time($raw['endTime'] ?? null, 'Jam selesai');
+        $start = self::time($raw['startTime'] ?? null, 'Jam mulai');
+        $end = self::time($raw['endTime'] ?? null, 'Jam selesai');
         if ($end <= $start) {
             self::fail('Jam selesai harus setelah jam mulai.');
         }
@@ -205,6 +214,15 @@ final class AttendanceInput
     {
         return is_string($value) && preg_match(self::DATE, $value)
             && checkdate((int) substr($value, 5, 2), (int) substr($value, 8, 2), (int) substr($value, 0, 4)) ? $value : null;
+    }
+
+    private static function time(mixed $value, string $label): string
+    {
+        if (! is_string($value) || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value)) {
+            self::fail("{$label} wajib diisi.");
+        }
+
+        return $value;
     }
 
     private static function fail(string $message): never

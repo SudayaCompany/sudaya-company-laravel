@@ -15,6 +15,11 @@ final class Pricing
     /** Batas jumlah per baris keranjang. */
     public const MAX_LINE_QUANTITY = 50;
 
+    /** Batas keranjang dari kasir POS (bulk): longgar untuk pesanan besar, tetap di bawah batas int4. */
+    public const MAX_POS_LINE_QUANTITY = 10_000;
+
+    public const MAX_POS_LINES = 500;
+
     /** Menu aktif yang harganya belum diisi admin (Rp0): tampil "Harga menyusul", belum bisa dipesan. */
     public const PRICE_PENDING_ERROR = 'Harga menyusul: menu ini belum bisa dipesan.';
 

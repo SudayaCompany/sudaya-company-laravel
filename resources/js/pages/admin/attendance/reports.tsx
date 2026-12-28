@@ -11,13 +11,13 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AdminLayout } from "@/layouts/admin-layout";
-import { formatMinutes } from "@/lib/attendance";
+import { formatDateRange, formatMinutes } from "@/lib/attendance";
 
-type Row = { id: string; code: string; fullName: string; position: string | null; isActive: boolean; days: number; sessions: number; minutes: number; manual: number; incomplete: number; outside: number };
+type Row = { id: string; code: string; fullName: string; position: string | null; isActive: boolean; days: number; sessions: number; minutes: number; minMinutes: number; extraMinutes: number; shortMinutes: number; lateDays: number; lateMinutes: number; manual: number; incomplete: number; outside: number };
 type Props = {
   outlets: { id: string; name: string }[];
   outlet: { id: string; name: string };
-  report: { from: string; to: string; rows: Row[] };
+  report: { from: string; to: string; period: string; minMinutes: number; rows: Row[] };
 };
 
 export default function AttendanceReports({ outlets, outlet, report }: Props) {
@@ -28,7 +28,7 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
   return (
     <AdminLayout>
       <Head title="Rekap absensi" />
-      <PageHeader title="Rekap absensi" description={`${outlet.name} · ${report.rows.length} karyawan · total ${formatMinutes(totalMinutes)}`}>
+      <PageHeader title="Rekap absensi" description={`${outlet.name} · ${formatDateRange(report.from, report.to)} · ${report.rows.length} karyawan · total ${formatMinutes(totalMinutes)}`}>
         <a
           href={`/admin/attendance/reports/export?outlet=${outlet.id}&from=${report.from}&to=${report.to}`}
           className={buttonVariants({ variant: "outline" })}
@@ -39,6 +39,10 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
       </PageHeader>
 
       <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="report-period">Periode cut off</Label>
+          <Input id="report-period" type="month" value={report.period} className="w-44" onChange={(e) => e.target.value && go({ period: e.target.value })} />
+        </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="report-from">Dari</Label>
           <Input id="report-from" type="date" value={report.from} className="w-44" onChange={(e) => e.target.value && go({ from: e.target.value })} />
@@ -71,7 +75,11 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
                 <TableRow>
                   <TableHead>Karyawan</TableHead>
                   <TableHead className="text-right">Hari hadir</TableHead>
-                  <TableHead className="text-right">Jam kerja</TableHead>
+                  <TableHead className="text-right">Total kerja</TableHead>
+                  <TableHead className="text-right">Minimum</TableHead>
+                  <TableHead className="text-right">Lebih</TableHead>
+                  <TableHead className="text-right">Kurang</TableHead>
+                  <TableHead className="text-right">Telat</TableHead>
                   <TableHead className="text-right">Koreksi</TableHead>
                   <TableHead className="text-right">Tugas luar</TableHead>
                   <TableHead className="text-right">Belum pulang</TableHead>
@@ -91,6 +99,10 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{r.days}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMinutes(r.minutes)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMinutes(r.minMinutes)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMinutes(r.extraMinutes)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMinutes(r.shortMinutes)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.lateDays > 0 ? `${r.lateDays} hari (${formatMinutes(r.lateMinutes)})` : 0}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.manual}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.outside}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.incomplete > 0 ? <span className="font-medium text-warning-strong">{r.incomplete}</span> : 0}</TableCell>
@@ -102,7 +114,8 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
         </Card>
       )}
       <p className="text-xs text-muted-foreground">
-        Jam kerja = jumlah selisih absen masuk dan pulang (sesi yang belum absen pulang belum dihitung). Koreksi = sesi yang dicatat lewat pengajuan koreksi
+        Total kerja = jumlah selisih absen masuk dan pulang. Minimum = {formatMinutes(report.minMinutes)} per hari hadir. Lebih dan kurang dihitung per hari, tidak
+        saling menutupi. Hari yang belum absen pulang belum dihitung. Koreksi = sesi yang dicatat lewat pengajuan koreksi
         yang disetujui. Tugas luar = sesi absen saat tugas luar disetujui. File ekspor berisi rekap dan detail jam masuk/pulang tiap sesi untuk
         payroll.
       </p>

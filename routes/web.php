@@ -151,6 +151,7 @@ Route::middleware(['auth', EnsureActiveStaff::class])->group(function () {
             Route::get('/attendance/settings', [AttendanceController::class, 'settings']);
             Route::post('/attendance/settings/outlets/{outlet}', [AttendanceController::class, 'updateGeofence']);
             Route::post('/attendance/settings/accuracy', [AttendanceController::class, 'updateAccuracy']);
+            Route::post('/attendance/settings/work-hours', [AttendanceController::class, 'updateWorkHours']);
             Route::get('/attendance/{attendance}/photo/{side}', [AttendanceController::class, 'photo']);
             Route::get('/attendance/face/{employee}', [AttendanceController::class, 'face']);
             Route::post('/attendance/face/{employee}/reset', [AttendanceController::class, 'resetFace']);

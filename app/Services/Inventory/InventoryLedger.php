@@ -88,9 +88,12 @@ final class InventoryLedger
      *   menolak penjualan: bila stok bahan kurang (stok tidak boleh minus), dipotong sampai habis
      *   dan kekurangannya dikembalikan sebagai `shortfall` untuk log aktivitas.
      *
+     * @param  string  $keyPrefix  Kunci idempotensi. Pakai awalan lain (mis. `sale-correct`) saat
+     *                             memotong ulang stok pesanan pay-on-delivery yang sempat dibatalkan
+     *                             dan stoknya sudah dikembalikan, agar tidak dianggap replay.
      * @return list<array<string, mixed>>
      */
-    public static function postSale(string $orderId, string $outletId, ?string $actorId): array
+    public static function postSale(string $orderId, string $outletId, ?string $actorId, string $keyPrefix = 'sale'): array
     {
         $finished = DB::table('order_items')
             ->join('outlet_products', fn ($j) => $j->on('outlet_products.product_id', '=', 'order_items.product_id')->where('outlet_products.outlet_id', '=', $outletId))
@@ -129,7 +132,7 @@ final class InventoryLedger
                 'itemId' => $itemId,
                 'type' => 'sale',
                 'quantity' => -$milli,
-                'idempotencyKey' => "sale:{$orderId}:{$itemId}",
+                'idempotencyKey' => "{$keyPrefix}:{$orderId}:{$itemId}",
                 'actorId' => $actorId,
                 'referenceType' => 'order',
                 'referenceId' => $orderId,

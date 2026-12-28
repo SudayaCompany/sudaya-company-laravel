@@ -560,7 +560,7 @@ final class OrderEngine
      * tagihan rapat boleh dibayar di hari lain.
      *
      * @param  array{id: string}  $outlet
-     * @return list<array{tableNumber: string, total: int, requestPending: bool, orders: list<array<string, mixed>>}>
+     * @return list<array{tableNumber: string, total: int, requestPending: bool, hasMore: bool, orders: list<array<string, mixed>>}>
      */
     public function meetingBills(User $actor, array $outlet): array
     {
@@ -568,23 +568,31 @@ final class OrderEngine
             throw AccessException::forbidden();
         }
 
-        return DB::table('orders')
+        $pending = fn () => DB::table('orders')
             ->where('outlet_id', $outlet['id'])
             ->where('company_id', $actor->company_id)
             ->where('is_meeting', true)
             ->where('payment_status', 'pending')
             ->whereIn('status', OrderFlow::ACTIVE_QUEUE)
-            ->whereNotNull('table_number')
-            ->orderBy('created_at')->orderBy('id')
-            ->limit(OrderWorkflow::MEETING_BILL_MAX_ORDERS * 5)
-            ->get(['id', 'order_number', 'table_number', 'customer_name', 'customer_department', 'status', 'total', 'custom_request_status', 'created_at'])
-            ->groupBy('table_number')
-            // Satu kali bayar dibatasi; sisanya muncul sebagai tagihan berikutnya setelah yang ini lunas.
-            ->map(fn ($orders) => $orders->take(OrderWorkflow::MEETING_BILL_MAX_ORDERS))
-            ->map(fn ($orders, $table) => [
-                'tableNumber' => (string) $table,
+            ->whereNotNull('table_number');
+
+        // Batas dihitung per ruang, bukan global: tagihan lintas tanggal bisa menumpuk, dan limit
+        // global berurutan waktu bisa menyembunyikan seluruh ruang yang lebih baru.
+        return $pending()->distinct()->orderBy('table_number')->pluck('table_number')->map(function (string $table) use ($pending) {
+            $rows = $pending()->where('table_number', $table)
+                ->orderBy('created_at')->orderBy('id')
+                ->limit(OrderWorkflow::MEETING_BILL_MAX_ORDERS + 1)
+                ->get(['id', 'order_number', 'table_number', 'customer_name', 'customer_department', 'status', 'total', 'custom_request_status', 'created_at']);
+            // Satu kali bayar dibatasi; sisanya muncul sebagai tagihan berikutnya. Tandai agar kasir
+            // tidak mengira seluruh tagihan ruang ini sudah lunas.
+            $hasMore = $rows->count() > OrderWorkflow::MEETING_BILL_MAX_ORDERS;
+            $orders = $rows->take(OrderWorkflow::MEETING_BILL_MAX_ORDERS);
+
+            return [
+                'tableNumber' => $table,
                 'total' => (int) $orders->sum('total'),
                 'requestPending' => $orders->contains('custom_request_status', 'pending'),
+                'hasMore' => $hasMore,
                 'orders' => $orders->map(fn ($o) => [
                     'id' => $o->id,
                     'reference' => self::reference($o->id),
@@ -595,7 +603,8 @@ final class OrderEngine
                     'total' => (int) $o->total,
                     'createdAt' => $this->iso($o->created_at),
                 ])->values()->all(),
-            ])->values()->all();
+            ];
+        })->values()->all();
     }
 
     /**
