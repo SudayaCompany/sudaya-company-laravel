@@ -1,5 +1,5 @@
 import { Head, Link, router } from "@inertiajs/react";
-import { FileSpreadsheetIcon, UsersIcon } from "lucide-react";
+import { CalendarDaysIcon, FileSpreadsheetIcon, UsersIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -74,6 +74,7 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Karyawan</TableHead>
+                  <TableHead>Absen per hari</TableHead>
                   <TableHead className="text-right">Hari hadir</TableHead>
                   <TableHead className="text-right">Total kerja</TableHead>
                   <TableHead className="text-right">Minimum</TableHead>
@@ -90,18 +91,21 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
                   <TableRow key={r.id}>
                     <TableCell>
                       <span className="block font-medium">
-                        <Link
-                          href={`/admin/attendance/reports/${r.id}?outlet=${outlet.id}&from=${report.from}&to=${report.to}`}
-                          className="text-brand-strong underline-offset-4 hover:underline focus-visible:underline"
-                        >
-                          {r.fullName}
-                        </Link>{" "}
-                        {r.isActive ? null : <Badge variant="outline">Nonaktif</Badge>}
+                        {r.fullName} {r.isActive ? null : <Badge variant="outline">Nonaktif</Badge>}
                       </span>
                       <span className="block text-xs text-muted-foreground">
                         {r.code}
                         {r.position ? ` · ${r.position}` : ""}
                       </span>
+                    </TableCell>
+                    <TableCell>
+                      <Link
+                        href={`/admin/attendance/reports/${r.id}?outlet=${outlet.id}&from=${report.from}&to=${report.to}`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        aria-label={`Detail absen per hari ${r.fullName}`}
+                      >
+                        <CalendarDaysIcon aria-hidden /> Detail
+                      </Link>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{r.days}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMinutes(r.minutes)}</TableCell>
@@ -120,7 +124,7 @@ export default function AttendanceReports({ outlets, outlet, report }: Props) {
         </Card>
       )}
       <p className="text-xs text-muted-foreground">
-        Klik nama karyawan untuk melihat absennya per hari. Total kerja = jumlah selisih absen masuk dan pulang. Minimum = {formatMinutes(report.minMinutes)} per hari hadir. Lebih dan kurang dihitung per hari, tidak
+        Klik Detail untuk melihat jam masuk dan pulang karyawan per hari. Total kerja = jumlah selisih absen masuk dan pulang. Minimum = {formatMinutes(report.minMinutes)} per hari hadir. Lebih dan kurang dihitung per hari, tidak
         saling menutupi. Hari yang belum absen pulang belum dihitung. Koreksi = sesi yang dicatat lewat pengajuan koreksi
         yang disetujui. Tugas luar = sesi absen saat tugas luar disetujui. File ekspor berisi rekap dan detail jam masuk/pulang tiap sesi untuk
         payroll.
